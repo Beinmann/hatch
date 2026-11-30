@@ -23,8 +23,9 @@ import { createSchedules, checkSchedules } from './schedules.js';
 import { createRuns } from './runs.js';
 import * as discover from './discover.js';
 import { resolveBoardFile, boardFileMeta, boardWidgetName, defaultBoardFile, migrateOldDefault, listBoardFiles } from './board-file.js';
-import { widgetStatus, recordShipped, staleMessage, projectMeta, staleProjectCopies } from './update-widgets.js';
+import { updateWidgets, widgetStatus, recordShipped, staleMessage, projectMeta, staleProjectCopies } from './update-widgets.js';
 import * as gitapi from './git.js';
+import { setPresenter, readPresenter, PresenterError } from './presenter.js';
 import { setFx, readFx, FxError, EFFECTS } from './fx.js';
 import { setWindowTransparency, TransparencyError } from './transparency.js';
 import { findBackground, setBackground, clearBackground, setMode, BackgroundError } from './background.js';
@@ -39,7 +40,7 @@ import { createSessions } from './sessions.js';
 import { createLimiter, clientKey } from './rate-limit.js';
 import { loginPage, loginNeededPage, createCodes } from './login.js';
 import { rotateTokenFile, readTokenAge } from './token.js';
-import { collectWarnings } from './warnings.js';
+import { collectWarnings, outdatedWidgetNames } from './warnings.js';
 import { createHostSecrets, HOST_SECRET_RE } from './host-secrets.js';
 import { createScreenshots, findWidgetPanel } from './screenshots.js';
 import { injectBase, MAX_PAGE_BYTES } from './host-inject.js';
@@ -616,6 +617,11 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     // ---- API ----
     if (p.startsWith('/api/')) {
       if (p === '/api/health') return json(res, 200, { ok: true });
+      if (p === '/api/warnings/update-widgets' && m === 'POST') { // "Update all" in the bell: refreshes every outdated widget copy (old files are kept as .bak)
+        const names = outdatedWidgetNames(stateDir);
+        const r = names.length ? updateWidgets(stateDir, names) : { updated: [], unchanged: [], missing: [] };
+        state.rescan(); return json(res, 200, { updated: r.updated.map((u) => u.name), unchanged: r.unchanged });
+      }
       if (p === '/api/warnings' && m === 'GET') return json(res, 200, { warnings: viewing ? [] : collectWarnings({ stateDir }) });
       if (p === '/api/info') return json(res, 200, { ...info(), viewOnly: viewing });
       if (p === '/api/events') {
@@ -804,6 +810,13 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(fs.readFileSync(f, 'utf8'));
       }
 
+      if (p === '/api/presenter') {
+        if (m === 'GET') { const { on, zoom } = readPresenter(stateDir); return json(res, 200, { on, zoom }); }
+        if (m === 'POST') { // the file is the source of truth; the watcher then pushes the change to the pages
+          try { const b = await readJson(req); const r = setPresenter(stateDir, b?.on === undefined && b?.zoom === undefined ? 'toggle' : b.on, b?.zoom); state.rescan(); return json(res, 200, r); }
+          catch (e) { if (e instanceof PresenterError) throw new HttpError(400, e.message); throw e; }
+        }
+      }
       if (p === '/api/fx') {
         // effects belong to one workspace: ?ws=NAME (GET) or "ws" in the body (POST); none means main
         const fxDir = (name) => { try { return name && name !== 'main' ? wsapi.workspaceDir(stateDir, wsapi.findWorkspace(stateDir, String(name), [])) : stateDir; } catch (e) { if (e instanceof wsapi.WorkspaceError) throw new HttpError(e.status || 404, e.message); throw e; } };

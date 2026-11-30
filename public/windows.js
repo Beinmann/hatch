@@ -802,8 +802,10 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   const OPA_MIN = 20;
   // A window never set one by one uses the instance default (transparency.json "windows", pushed by the server): 0 = opaque unless it is "follow".
   let defaultTransparency = 0; // number, or 'follow' = same as the page (no per-window override)
-  const applyOpacity = (w) => { const o = w.panel.opacity ?? (defaultTransparency === 'follow' ? undefined : Math.max(OPA_MIN, 100 - defaultTransparency)); w.node.style.opacity = o && o < 100 ? String(o / 100) : ''; if (o) w.node.style.setProperty('--opa', '100%'); else w.node.style.removeProperty('--opa'); };
+  let forceOpaque = false; // presenter mode: every window opaque, without touching the saved per-window values
+  const applyOpacity = (w) => { if (forceOpaque) { w.node.style.opacity = ''; w.node.style.setProperty('--opa', '100%'); return; } const o = w.panel.opacity ?? (defaultTransparency === 'follow' ? undefined : Math.max(OPA_MIN, 100 - defaultTransparency)); w.node.style.opacity = o && o < 100 ? String(o / 100) : ''; if (o) w.node.style.setProperty('--opa', '100%'); else w.node.style.removeProperty('--opa'); };
   const setDefaultTransparency = (t) => { const next = t === 'follow' ? 'follow' : Number.isFinite(t) ? t : 0; if (next === defaultTransparency) return; defaultTransparency = next; for (const w of wins.values()) applyOpacity(w); };
+  const setForceOpaque = (on) => { if (forceOpaque === !!on) return; forceOpaque = !!on; for (const w of wins.values()) applyOpacity(w); };
   const focusedTransparency = () => { const w = focused(); return w ? 100 - (w.panel.opacity ?? 100) : null; };
   function setTransparency(t) {
     const w = focused();
@@ -846,7 +848,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
     },
     restore: (id) => setMinimized(id, false), minimize: (id) => setMinimized(id, true),
     close: requestClose, hasUnsavedChanges: () => [...wins.values()].some((w) => w.view.isDirty?.()),
-    focusDirection, setDefaultTransparency, focusedTransparency, setTransparency, moveFocused, resizeFocused, folderApi, focusNumber, leaderNumber, folderKey, promptKey, promptOpen: () => !!(ctrlPrompt && pop), closeFolderPop, focusNext, toggleMaximize, togglePlacement, showNumbers, setAlwaysNumbers, selectableIds, startSelection, selectWindow, moveSelection, activate, setWorkspace, workspaces, current: () => current, focusedPanel: () => focused()?.panel || null,
+    focusDirection, setDefaultTransparency, setForceOpaque, focusedTransparency, setTransparency, moveFocused, resizeFocused, folderApi, focusNumber, leaderNumber, folderKey, promptKey, promptOpen: () => !!(ctrlPrompt && pop), closeFolderPop, focusNext, toggleMaximize, togglePlacement, showNumbers, setAlwaysNumbers, selectableIds, startSelection, selectWindow, moveSelection, activate, setWorkspace, workspaces, current: () => current, focusedPanel: () => focused()?.panel || null,
     // a window was just opened live (not from a snapshot): unfold the dock when it is docked
     revealDock(id) { const w = wins.get(id); if (w && w.panel.placement === 'dock' && !w.panel.minimized && w.panel.autoFocus !== false) { openDock(); paintChips(); paintDock(); } },
     refit,

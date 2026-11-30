@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { findBackground, readMode } from './background.js';
 import { listWorkspaces, workspaceDir } from './workspaces.js';
 import { readFx } from './fx.js';
+import { readPresenter } from './presenter.js';
 import { readTransparency, DEFAULT_TRANSPARENCY } from './transparency.js';
 import { newPageKey } from './pages.js';
 import { fileDimensions, windowSizeFor } from './image-size.js';
@@ -177,6 +178,7 @@ export function createState(dir, { emit = () => {}, poll = false, log = () => {}
   let fx = { effect: null, intensity: 50 }; // main's background effect (null = none) and its intensity, mirrored for old clients
   let transparency = DEFAULT_TRANSPARENCY;  // percent, 0 = opaque
   let windowTransparency = 0; // percent for windows never set one by one; 0 = opaque, 'follow' = same as `transparency`
+  let presenter = { on: false, zoom: 1.25 }; // presenter mode (presenter.json): the page overlays it on transparency, effects and font size
   let watcher = null; let pollTimer = null; let debounce = null; let closed = false;
 
   const warn = (file, message) => {
@@ -313,6 +315,13 @@ export function createState(dir, { emit = () => {}, poll = false, log = () => {}
     transparency = t.percent; windowTransparency = t.windows; emit('transparency', { transparency, windowTransparency });
   }
 
+  function scanPresenter() {
+    const p = readPresenter(dir);
+    warn('presenter', p.problem || null);
+    if (p.on === presenter.on && p.zoom === presenter.zoom) return;
+    presenter = { on: p.on, zoom: p.zoom }; emit('presenter', presenter);
+  }
+
   // Effects are per workspace: main's fx.json is in the state dir, the others' in their workspace dir (like the background)
   function scanFx() {
     const seen = new Set(); const problems = [];
@@ -335,7 +344,7 @@ export function createState(dir, { emit = () => {}, poll = false, log = () => {}
 
   function rescan() {
     if (closed) return;
-    try { scanPanels(); scanWorkspaces(); scanProgress(); plansApi.scan(); scanWidgets(); scanBackground(); scanTransparency(); scanFx(); scanSizes(); } catch (e) { log(`rescan failed: ${e.message}`); }
+    try { scanPanels(); scanWorkspaces(); scanProgress(); plansApi.scan(); scanWidgets(); scanBackground(); scanTransparency(); scanPresenter(); scanFx(); scanSizes(); } catch (e) { log(`rescan failed: ${e.message}`); }
   }
 
   function schedule() { clearTimeout(debounce); debounce = setTimeout(rescan, DEBOUNCE_MS); }
@@ -678,7 +687,7 @@ export function createState(dir, { emit = () => {}, poll = false, log = () => {}
   return {
     plan,
     layout: l, start, close, rescan,
-    snapshot: () => ({ background, backgrounds: Object.fromEntries(backgrounds), workspaces: wsList, transparency, windowTransparency, fx, fxs: Object.fromEntries(fxs), panels: [...panels.values()], progress, plans: plansApi.all(), widgets: [...widgetRev].map(([name, w]) => ({ name, rev: w.rev, meta: w.meta })), warnings: [...warnings].map(([file, message]) => ({ file, message })) }),
+    snapshot: () => ({ background, backgrounds: Object.fromEntries(backgrounds), workspaces: wsList, transparency, windowTransparency, presenter, fx, fxs: Object.fromEntries(fxs), panels: [...panels.values()], progress, plans: plansApi.all(), widgets: [...widgetRev].map(([name, w]) => ({ name, rev: w.rev, meta: w.meta })), warnings: [...warnings].map(([file, message]) => ({ file, message })) }),
     workspaces: () => wsList, backgroundOf: (name) => backgrounds.get(name) || null,
     listPanels: () => [...panels.values()], setAllTransparency, getPanel: (id) => panels.get(id),
     createPanel, patchPanel, convertPanel, deletePanel, listTrash, restoreTrash, emptyTrash,

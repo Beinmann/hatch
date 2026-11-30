@@ -32,6 +32,21 @@ test('several outdated widgets make one warning with one fix', () => {
   assert.equal(got[0].fix, 'hatch-server update-widgets analog-clock clock');
 });
 
+test('POST /api/warnings/update-widgets updates every outdated widget at once and clears the warning', async () => {
+  const h = await startHatch();
+  try {
+    for (const n of ['analog-clock', 'clock']) { const w = path.join(h.stateDir, 'widgets', n); fs.cpSync(new URL(`../examples/widgets/${n}`, import.meta.url), w, { recursive: true }); fs.appendFileSync(path.join(w, 'index.html'), '\n<!-- old -->'); }
+    fs.writeFileSync(path.join(h.stateDir, 'shipped-widgets.json'), JSON.stringify({ clock: 'older-version', 'analog-clock': 'older-version' }));
+    const before = (await h.call('GET', '/api/warnings')).data.warnings;
+    assert.equal(before.length, 1); assert.equal(before[0].action, 'update-widgets');
+    const r = await h.call('POST', '/api/warnings/update-widgets', {});
+    assert.equal(r.status, 200); assert.deepEqual(r.data.updated.sort(), ['analog-clock', 'clock']);
+    assert.ok(!fs.readFileSync(path.join(h.stateDir, 'widgets', 'clock', 'index.html'), 'utf8').includes('<!-- old -->'));
+    assert.deepEqual((await h.call('GET', '/api/warnings')).data, { warnings: [] });
+    assert.deepEqual((await h.call('POST', '/api/warnings/update-widgets', {})).data.updated, [], 'nothing left is not an error');
+  } finally { await h.close(); }
+});
+
 test('old token source, and collectWarnings skips a source that throws', () => {
   const dir = tmp();
   assert.deepEqual(oldToken({ stateDir: dir, now: Date.now() }), [], 'unknown age is never a warning');

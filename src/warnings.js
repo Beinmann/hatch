@@ -6,16 +6,21 @@ import path from 'node:path';
 import { shippedWidgets, widgetStatus, staleProjectCopies } from './update-widgets.js';
 import { readTokenAge } from './token.js';
 
-/** Installed widget copies whose shipped example has changed since they were copied (see update-widgets.js). */
-export function outdatedWidgets({ stateDir }) {
+/** Names of the installed widget copies that are older than the shipped example (see update-widgets.js). */
+export function outdatedWidgetNames(stateDir) {
   const root = path.join(stateDir, 'widgets');
   const names = shippedWidgets().filter((n) => fs.existsSync(path.join(root, n)) && widgetStatus(stateDir, n) === 'stale');
   for (const n of staleProjectCopies(stateDir)) if (!names.includes(n)) names.push(n); // per-project widgets (git-<folder>, files-<folder>)
-  names.sort();
+  return names.sort();
+}
+
+/** One warning for the outdated widget copies; `action` lets the page offer an "Update all" button (POST /api/warnings/update-widgets). */
+export function outdatedWidgets({ stateDir }) {
+  const names = outdatedWidgetNames(stateDir);
   if (!names.length) return [];
-  if (names.length === 1) return [{ source: 'widgets', id: `widget:${names[0]}`, message: `The ${names[0]} widget is older than the version shipped with Hatch.`, fix: `hatch-server update-widgets ${names[0]}` }];
+  if (names.length === 1) return [{ source: 'widgets', id: `widget:${names[0]}`, message: `The ${names[0]} widget is older than the version shipped with Hatch.`, fix: `hatch-server update-widgets ${names[0]}`, action: 'update-widgets' }];
   // Several outdated widgets are one warning with one fix (the names are listed, not --all, so per-project copies are covered too).
-  return [{ source: 'widgets', id: 'widgets-outdated', message: `${names.length} widgets are outdated: ${names.join(', ')}`, fix: `hatch-server update-widgets ${names.join(' ')}` }];
+  return [{ source: 'widgets', id: 'widgets-outdated', message: `${names.length} widgets are outdated: ${names.join(', ')}`, fix: `hatch-server update-widgets ${names.join(' ')}`, action: 'update-widgets' }];
 }
 
 /** The login token has not changed for more than 30 days. */
