@@ -43,7 +43,7 @@
       msg = document.getElementById('msg'), panel = document.getElementById('panel'), metaEl = document.getElementById('meta');
   var imgs = [], current = null, busy = false, confirming = null;
 
-  function url(n) { return '/widgets/' + hatch.name + '/data/' + encodeURIComponent(n); }
+  function url(n) { return 'data/' + encodeURIComponent(n); }
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} }
   function mk(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
 

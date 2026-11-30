@@ -6,7 +6,7 @@ trust, not a hardened service.
 
 ## What it protects against
 
-- **Accidental access.** Nothing is served without a login (except the login page, widget and page-window files, see below).
+- **Accidental access.** Nothing is served without a login (except the login page, `/sdk.js` and page-window files, see below).
   The address you share or bookmark has no secret in it.
 - **Neighbours on a trusted LAN who do not know the token.** A login needs the token (128 random bits) or a single-use code;
   failed attempts are rate limited per client address.
@@ -89,8 +89,12 @@ trust, not a hardened service.
 - Limits: `/x.css` style references are not under the base and do not load; the secret is visible to the page, to dev tools and
   to a proxy's logs while it lives; the page is not restricted from reaching the network (it is your page).
 - `hatch open FILE.html` windows (`/page/KEY/...`) are separate: a random per-window key in the path is the credential, the same
-  sandbox applies, and the key exists only while the window exists. Widget files and `/sdk.js` are served without a login; they
-  contain only what was written into the widget folder.
+  sandbox applies, and the key exists only while the window exists. `/sdk.js` is served without a login.
+- Widget folders (`/widgets/NAME/...`) need a login. The widget page is served with `<base href="/widgets-r/SECRET/NAME/">`; its scripts
+  and images load through that per-load secret path (128-bit, hashed in memory, bound to the widget, valid while used, at most 30
+  days, ended by rotating the token). Through the secret path `widget.json`, dotfiles and `.bak` files are never served, and symlinks
+  leaving the folder are refused. Widgets must use relative URLs (`data/x.png`), not `/widgets/NAME/...`. Limit: the secret is visible
+  to the widget's own code and a proxy's logs; a server restart ends it, so an open widget reloads to get a new one.
 
 ## Reporting
 

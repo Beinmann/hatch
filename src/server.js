@@ -488,6 +488,41 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     return serveFile(res, f, { ...HOSTED_HEADERS, 'access-control-allow-origin': '*' }, req); // CORS: fetch() from the page's opaque origin
   }
 
+  // ---- widget files: /widgets/NAME/... needs the login; its sub-resources go through a per-load secret path ----
+  // A widget runs in a sandboxed iframe (opaque origin), so its own scripts and images cannot send the login cookie. The page itself is a
+  // normal navigation that does carry it, so it is served with a <base href="/widgets-r/SECRET/NAME/"> (like hosted pages) and the rest of
+  // the folder is read through that secret. The secret lasts as long as an open widget may want to load a file (a long idle window).
+  const widgetSecrets = createHostSecrets({ idleMs: 7 * 24 * 3600 * 1000, maxMs: 30 * 24 * 3600 * 1000, max: 2000 });
+  const WIDGET_HIDDEN = (rel) => rel.split('/').some((s) => s.startsWith('.')) || /\.(bak|hatch-tmp)$/i.test(rel) || rel === 'widget.json'; // never reachable through the secret path
+  function widgetTarget(name, rel) {
+    if (!NAME_RE.test(name)) throw new HttpError(404, 'not found');
+    const f = inside(path.join(l.widgets, name), rel || 'index.html');
+    if (!f) throw new HttpError(404, 'not found');
+    const target = fs.existsSync(f) && fs.statSync(f).isDirectory() ? path.join(f, 'index.html') : f;
+    // a symlink inside a widget folder must not lead anywhere outside it
+    try { const real = fs.realpathSync(target); const base = path.join(fs.realpathSync(l.widgets), name); if (fs.lstatSync(path.join(l.widgets, name)).isSymbolicLink()) throw new HttpError(404, 'not found'); if (real !== base && !real.startsWith(base + path.sep)) throw new HttpError(404, 'not found'); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(404, 'not found'); }
+    return target;
+  }
+  // authenticated: the widget page (and any other html in the folder), handed out with a fresh secret in its <base>
+  function serveWidget(req, res, p) {
+    const rest = p.slice('/widgets/'.length); const name = rest.split('/')[0];
+    const target = widgetTarget(name, safeDecode(rest.slice(name.length + 1)));
+    if (!/\.html?$/i.test(target) || req.method === 'HEAD') return serveFile(res, target, { 'content-security-policy': WIDGET_CSP }, req);
+    let st; try { st = fs.statSync(target); fs.accessSync(target, fs.constants.R_OK); } catch { throw new HttpError(403, 'not readable by the server user'); }
+    if (st.size > MAX_PAGE_BYTES) throw new HttpError(413, 'this widget page is larger than 8 MB');
+    const { body } = injectBase(fs.readFileSync(target), `/widgets-r/${widgetSecrets.issue(name)}/${name}/`);
+    res.writeHead(200, { 'content-type': TYPES[path.extname(target).toLowerCase()] || 'text/html; charset=utf-8', 'content-length': body.length, 'x-content-type-options': 'nosniff', 'content-security-policy': WIDGET_CSP, 'cache-control': 'no-store' });
+    return res.end(body);
+  }
+  function serveWidgetResource(req, res, p) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
+    const [, , secret, name, ...rest] = p.split('/'); // ['', 'widgets-r', SECRET, NAME, ...path]
+    if (!HOST_SECRET_RE.test(secret) || !widgetSecrets.check(secret, name)) throw new HttpError(404, 'not found');
+    const rel = rest.map(safeDecode).join('/');
+    if (WIDGET_HIDDEN(rel)) throw new HttpError(404, 'not found');
+    return serveFile(res, widgetTarget(name, rel), { 'content-security-policy': WIDGET_CSP, 'access-control-allow-origin': '*' }, req); // CORS: module scripts from the opaque origin
+  }
+
   // ---- sessions and cookies ----
   const COOKIE_BASE = 'Path=/; HttpOnly; SameSite=Strict';
   const CLEAR_COOKIE = `hatch_token=; ${COOKIE_BASE}; Max-Age=0`; // the old cookie held the raw token
@@ -514,21 +549,11 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     const p = url.pathname; const m = req.method;
     let g;
 
-    // widget files + SDK: opaque-origin iframes cannot send our cookie for sub-resources, so these are token-free
-    // (they hold only what Claude wrote; revisit in the security pass)
+    // the SDK is token-free (public code); widget folders are not: they need a login or a per-load secret path
     if (p === '/sdk.js') return serveFile(res, path.join(PUBLIC, 'sdk.js'), {}, req);
     if (p === '/shot.js') return serveFile(res, path.join(PUBLIC, 'shot.js'), {}, req);
-    if (p.startsWith('/widgets/')) {
-      const rest = p.slice('/widgets/'.length);
-      const name = rest.split('/')[0];
-      if (!NAME_RE.test(name)) throw new HttpError(404, 'not found');
-      const f = inside(path.join(l.widgets, name), safeDecode(rest.slice(name.length + 1)) || 'index.html');
-      if (!f) throw new HttpError(404, 'not found');
-      const target = fs.existsSync(f) && fs.statSync(f).isDirectory() ? path.join(f, 'index.html') : f;
-      // these files are served without the token, so a symlink inside a widget folder must not lead anywhere outside it
-      try { const real = fs.realpathSync(target); const base = path.join(fs.realpathSync(l.widgets), name); if (fs.lstatSync(path.join(l.widgets, name)).isSymbolicLink()) throw new HttpError(404, 'not found'); if (real !== base && !real.startsWith(base + path.sep)) throw new HttpError(404, 'not found'); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(404, 'not found'); }
-      return serveFile(res, target, { 'content-security-policy': WIDGET_CSP }, req);
-    }
+    // /widgets-r/SECRET/NAME/...: the files of a widget page that was just handed out (see serveWidget); the secret in the path is the credential
+    if (p.startsWith('/widgets-r/')) return serveWidgetResource(req, res, p);
 
     // HTML page windows: /page/KEY/relative/path, token-free like widgets (see pages.js); the KEY of an open page window is the authorisation
     if (p.startsWith('/page/')) {
@@ -611,6 +636,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     if (extraWatch && !extra.has(extraWatch[1]) && !state.listPanels().some((panel) => panel.type === 'terminal' && panel.props.name === extraWatch[1])) throw new HttpError(404, 'no existing terminal window with that name');
 
     if (p.startsWith('/host/')) return serveHosted(req, res, p);
+    if (p.startsWith('/widgets/')) return serveWidget(req, res, p);
     const prox = parseProxyPath(p);
     if (prox) return proxyHttp(req, res, { ...prox, rest: prox.rest + url.search }, { selfPort: server.address()?.port });
 
@@ -1003,11 +1029,11 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
       if (p === '/api/auth/once' && m === 'POST') return json(res, 200, codes.issue());
       if (p === '/api/auth/once' && m === 'DELETE') return json(res, 200, { revoked: codes.clear() });
       if (p === '/api/auth/rotate-token' && m === 'POST') {
-        const next = rotateTokenFile(stateDir); cfg.token = next; const ended = sessions.revokeAll(); codes.clear(); hostSecrets.clear(); log(`token rotated: ${ended} session${ended === 1 ? '' : 's'} ended`);
+        const next = rotateTokenFile(stateDir); cfg.token = next; const ended = sessions.revokeAll(); codes.clear(); hostSecrets.clear(); widgetSecrets.clear(); log(`token rotated: ${ended} session${ended === 1 ? '' : 's'} ended`);
         return json(res, 200, { token: next, ended });
       }
       if (p === '/api/auth/panic' && m === 'POST') { // emergency: nothing issued before this moment keeps working
-        const view = !!readViewToken(); const next = rotateTokenFile(stateDir, { dropViewToken: true }); cfg.token = next; const ended = sessions.revokeAll(); const links = codes.clear(); hostSecrets.clear();
+        const view = !!readViewToken(); const next = rotateTokenFile(stateDir, { dropViewToken: true }); cfg.token = next; const ended = sessions.revokeAll(); const links = codes.clear(); hostSecrets.clear(); widgetSecrets.clear();
         log(`PANIC: token rolled, view token ${view ? 'removed' : 'absent'}, ${ended} session${ended === 1 ? '' : 's'} ended`);
         return json(res, 200, { ended, links, view });
       }
@@ -1085,7 +1111,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
       configGuard.start();
       return actual;
     },
-    async close() { sessions.flush(); hostSecrets.close(); configGuard.stop(); lock?.release(); lock = null; gitClient.close(); clearInterval(viewWatch); schedules.close(); for (const t of extra.values()) t.stop(); for (const s of subs.values()) s.off(); runs.close(); watches.close(); sources.closeAll(); procs.killAll(); state.close(); bus.close(); term.stop(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
+    async close() { sessions.flush(); hostSecrets.close(); widgetSecrets.close(); configGuard.stop(); lock?.release(); lock = null; gitClient.close(); clearInterval(viewWatch); schedules.close(); for (const t of extra.values()) t.stop(); for (const s of subs.values()) s.off(); runs.close(); watches.close(); sources.closeAll(); procs.killAll(); state.close(); bus.close(); term.stop(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
     baseUrl,
     get configGuardRunning() { return configGuard.running; },
   };

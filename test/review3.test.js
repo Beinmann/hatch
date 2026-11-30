@@ -55,10 +55,10 @@ test('discover quotes odd script names; rename sees dangling links', () => {
 test('review 5 fixes: malformed URIs are 404 (no 500), symlinked widget dirs are refused, odd file names rejected, ANSI strip is fast', async () => {
   const h = await startHatch();
   try {
-    assert.equal((await fetch(`${h.base}/widgets/a/%E0%A4%A`)).status, 404);
+    assert.equal((await fetch(`${h.base}/widgets/a/%E0%A4%A`, { headers: { 'x-token': h.hatch.token } })).status, 404);
     assert.equal((await fetch(`${h.base}/%E0%A4%A`, { headers: { 'x-token': h.hatch.token } })).status, 404);
     fs.mkdirSync(path.join(h.dir, 'outside')); fs.writeFileSync(path.join(h.dir, 'outside', 'f.txt'), 'SECRET'); fs.symlinkSync(path.join(h.dir, 'outside'), path.join(h.stateDir, 'widgets', 'lnk'));
-    assert.equal((await fetch(`${h.base}/widgets/lnk/f.txt`)).status, 404, 'a symlinked widget directory is not followed');
+    assert.equal((await fetch(`${h.base}/widgets/lnk/f.txt`, { headers: { 'x-token': h.hatch.token } })).status, 404, 'a symlinked widget directory is not followed');
     const r = (await h.call('POST', '/api/runs', { cmd: "printf '\\033]%.0s' $(seq 1 30000); echo done" })).data; await waitFor(async () => (await h.call('GET', `/api/runs/${r.id}`)).data.state === 'done', 8000);
     const t0 = Date.now(); await h.call('GET', `/api/runs/${r.id}/output`); assert.ok(Date.now() - t0 < 1500, 'output() no longer takes quadratic time');
   } finally { await h.close(); }

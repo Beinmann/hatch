@@ -55,7 +55,7 @@
   var go = $('go'), grid = $('grid'), msg = $('msg'), metaEl = $('meta'), autoSel = $('auto'), darkCb = $('dark'), favCb = $('favonly');
   var S = null, armed = null, armTimer = 0, sig = '', localMsg = null, rendered = '';
 
-  function url(n) { return '/widgets/' + hatch.name + '/data/' + encodeURIComponent(n); }
+  function url(n) { return 'data/' + encodeURIComponent(n); }
   function mk(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function say(text, cls) { msg.textContent = text; msg.className = cls || ''; }
   function ago(s) { var d = Math.max(0, S.now - s); return d < 90 ? d + ' s' : d < 5400 ? Math.round(d / 60) + ' min' : Math.round(d / 3600) + ' h'; }

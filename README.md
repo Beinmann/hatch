@@ -285,7 +285,7 @@ starting with a letter or digit, at most 200 characters), so a command can use `
 A source that declares `"arg": "any"` accepts any text up to 4000 characters without control characters other than tab (the git widget passes paths and refs this way, so such a command must treat `$HATCH_ARG` as data: quote it, put it after `--`). Calls need the full link (a watch-only link gets 403) and at most 4 run at once. `{{widget}}` in a command is the widget's folder
 name, so a widget does not hardcode where it lives.
 
-A widget can keep what it writes at run time (downloads, saved items) in `widgets/NAME/data/` and serve it at `/widgets/NAME/data/...`;
+A widget can keep what it writes at run time (downloads, saved items) in `widgets/NAME/data/` and load it with a relative URL such as `data/x.png` (the widget page is served with a per-load secret base path; absolute `/widgets/NAME/...` URLs need a login the sandboxed frame cannot send);
 changes in that top-level folder do not reload the widget, while changes anywhere else in the widget directory do.
 `timer` and `pomodoro` use this to survive a reload: their state is the name of an empty file in `data/` (see the comment at the top of each `index.html`), written through exec sources and `hatch.call`, because a widget iframe has no storage of its own.
 

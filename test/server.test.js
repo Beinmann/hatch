@@ -127,9 +127,9 @@ test('widgets: PUT writes files, served with CSP, sources stream by name, reload
     const put = await h.call('PUT', '/api/widgets/echo', { files: { 'index.html': '<p>hi</p>' }, meta: { title: 'Echo', sources: [{ name: 'now', kind: 'exec', cmd: 'echo 42', everyMs: 500 }] } });
     assert.equal(put.status, 200);
     assert.equal((await h.call('PUT', '/api/widgets/echo', { files: { '../evil.html': 'x', 'index.html': 'y' } })).status, 400);
-    const page = await fetch(`${h.base}/widgets/echo/index.html`);
+    const page = await fetch(`${h.base}/widgets/echo/index.html`, { headers: { 'x-token': h.hatch.token } });
     assert.equal(page.status, 200); assert.match(page.headers.get('content-security-policy'), /sandbox allow-scripts/);
-    assert.equal((await fetch(`${h.base}/widgets/echo/..%2f..%2fconfig.json`)).status, 404);
+    assert.equal((await fetch(`${h.base}/widgets/echo/..%2f..%2fconfig.json`, { headers: { 'x-token': h.hatch.token } })).status, 404);
     assert.equal((await fetch(`${h.base}/sdk.js`)).status, 200);
     const list = (await h.call('GET', '/api/widgets')).data; assert.equal(list[0].title, 'Echo');
     const s = await readSse(`${h.base}/api/source/echo/now`, { 'x-token': h.hatch.token }, (e) => e.length > 0);
@@ -331,7 +331,7 @@ test('the page is served with a Content-Security-Policy, framing protection and 
     assert.equal(page.headers.get('x-frame-options'), 'SAMEORIGIN'); assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
     const js = await fetch(`${h.base}/app.js`, { headers: { 'x-token': h.hatch.token } }); assert.equal(js.headers.get('content-security-policy'), null);
     await h.call('PUT', '/api/widgets/w', { files: { 'index.html': '<p>x</p>' } });
-    assert.match((await fetch(`${h.base}/widgets/w/index.html`)).headers.get('content-security-policy'), /sandbox allow-scripts/, 'widgets keep their own, stricter policy');
+    assert.match((await fetch(`${h.base}/widgets/w/index.html`, { headers: { 'x-token': h.hatch.token } })).headers.get('content-security-policy'), /sandbox allow-scripts/, 'widgets keep their own, stricter policy');
   } finally { await h.close(); }
 });
 
@@ -347,16 +347,21 @@ test('failed logins are logged with the address (at most 10 a minute), and neith
   } finally { await h.close(); }
 });
 
-test('widget files: a symlink pointing outside the widget folder is not served (these files need no token)', async () => {
+async function widgetBase(h, name) { // the per-load secret path a widget page is given (<base href>)
+  const html = await (await fetch(`${h.base}/widgets/${name}/index.html`, { headers: { 'x-token': h.hatch.token } })).text();
+  return /<base href="(\/widgets-r\/[a-f0-9]{32}\/[\w-]+)\/">/.exec(html)[1];
+}
+test('widget files: a symlink pointing outside the widget folder is not served (read through the per-load secret path)', async () => {
   const fsm = await import('node:fs'); const pth = await import('node:path');
   const h = await startHatch();
   try {
     await h.call('PUT', '/api/widgets/sl', { files: { 'index.html': '<p>ok</p>', 'inner.txt': 'inside' } });
+    const W = await widgetBase(h, 'sl');
     const secret = pth.join(h.dir, 'secret.txt'); fsm.writeFileSync(secret, 'TOP-SECRET');
     fsm.symlinkSync(secret, pth.join(h.stateDir, 'widgets', 'sl', 'leak.txt')); fsm.symlinkSync('inner.txt', pth.join(h.stateDir, 'widgets', 'sl', 'ok-link.txt')); fsm.symlinkSync(h.dir, pth.join(h.stateDir, 'widgets', 'sl', 'dirlink'));
-    assert.equal((await fetch(`${h.base}/widgets/sl/leak.txt`)).status, 404); assert.equal((await fetch(`${h.base}/widgets/sl/dirlink/secret.txt`)).status, 404);
-    assert.equal(await (await fetch(`${h.base}/widgets/sl/ok-link.txt`)).text(), 'inside', 'a link that stays inside the widget folder still works');
-    assert.equal(await (await fetch(`${h.base}/widgets/sl/index.html`)).text(), '<p>ok</p>');
+    assert.equal((await fetch(`${h.base}${W}/leak.txt`)).status, 404); assert.equal((await fetch(`${h.base}${W}/dirlink/secret.txt`)).status, 404);
+    assert.equal(await (await fetch(`${h.base}${W}/ok-link.txt`)).text(), 'inside', 'a link that stays inside the widget folder still works');
+    assert.equal(await (await fetch(`${h.base}${W}/index.html`)).text(), '<p>ok</p>');
   } finally { await h.close(); }
 });
 
@@ -438,4 +443,25 @@ test('trash panel: opens, and the API it uses lists newest first and restores', 
     assert.equal(back.data.title, 'first');
     assert.deepEqual((await t.call('GET', '/api/trash')).data.map((e) => e.title), ['second']);
   } finally { await t.close(); }
+});
+
+test('widget folders need a login; the page gets a per-load secret path for its own files, which hides widget.json, dotfiles and backups', async () => {
+  const h = await startHatch();
+  try {
+    await h.call('PUT', '/api/widgets/sec', { files: { 'index.html': '<html><head><title>t</title></head><body><script src="app.js"></script></body></html>', 'app.js': 'window.x=1', 'data/note.txt': 'private note', 'img/a.png': 'png', '.hidden': 'dot', 'old.bak': 'bak' }, meta: { title: 'S', sources: [{ name: 'p', kind: 'exec', cmd: 'echo SECRET-CMD' }] } });
+    for (const f of ['index.html', 'widget.json', 'data/note.txt', '.hidden', 'old.bak', 'app.js']) assert.equal((await fetch(`${h.base}/widgets/sec/${f}`)).status, 401, `${f} needs a login`);
+    assert.equal((await fetch(`${h.base}/widgets/sec/`)).status, 401);
+    assert.equal((await fetch(`${h.base}/sdk.js`)).status, 200, 'the SDK stays public');
+    const W = await widgetBase(h, 'sec');
+    assert.equal(await (await fetch(`${h.base}${W}/app.js`)).text(), 'window.x=1', 'the page loads its script without a cookie');
+    assert.equal(await (await fetch(`${h.base}${W}/data/note.txt`)).text(), 'private note', 'data/ files (images a widget shows) load through the secret');
+    assert.equal((await fetch(`${h.base}${W}/img/a.png`)).status, 200);
+    for (const f of ['widget.json', '.hidden', 'old.bak', '..%2f..%2fconfig.json']) assert.equal((await fetch(`${h.base}${W}/${f}`)).status, 404, `${f} is never served`);
+    const other = W.replace(/\/[\w-]+$/, '/other');
+    assert.equal((await fetch(`${h.base}${other}/app.js`)).status, 404, 'the secret is bound to its widget');
+    assert.equal((await fetch(`${h.base}/widgets-r/${'0'.repeat(32)}/sec/app.js`)).status, 404, 'a guessed secret fails');
+    assert.equal((await fetch(`${h.base}${W}/app.js`, { method: 'POST' })).status, 405);
+    assert.equal((await h.call('POST', '/api/auth/rotate-token', {})).status, 200);
+    assert.equal((await fetch(`${h.base}${W}/app.js`)).status, 404, 'rotating the token ends the secrets');
+  } finally { await h.close(); }
 });
