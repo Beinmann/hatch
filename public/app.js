@@ -106,8 +106,11 @@ let bellList = [];
 function paintBell() {
   const n = bellList.length; $('bell').hidden = !n; $('bellcount').textContent = String(n);
   $('bell').setAttribute('aria-label', `Warnings: ${n}`); $('bell').title = `${n} warning${n === 1 ? '' : 's'}: click for how to fix`;
-  $('bellpop').replaceChildren(...bellList.map((w) => el('div', { class: 'bw' }, el('span', {}, w.message), el('span', { class: 'muted' }, 'Fix: ', el('code', {}, w.fix))));
+  $('bellpop').replaceChildren(...bellList.map((w) => el('div', { class: 'bw' }, el('span', {}, w.message), el('span', { class: 'muted' }, 'Fix: ', el('code', {}, w.fix)), w.action === 'update-widgets' ? el('button', { type: 'button', class: 'bwfix', onclick: updateAllWidgets }, 'Update all') : null)));
   if (!n) { $('bellpop').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); }
+}
+function updateAllWidgets() {
+  api('POST', '/api/warnings/update-widgets', {}).then((r) => { toast(r.updated.length ? `Updated: ${r.updated.join(', ')}` : 'Nothing to update', 'info', 2500); return loadBell(); }).catch((e) => toast(e.message, 'bad'));
 }
 function loadBell() {
   if (document.body.classList.contains('viewonly')) return Promise.resolve();
