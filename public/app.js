@@ -484,17 +484,34 @@ term.openFileHook = (p, line) => (async () => { try { const r = await api('GET',
 $('rcbtn').addEventListener('click', () => term.connect());
 
 // ---- image paste and drop ----
+// A toast with a thumbnail of the pasted image, shown at once from the local blob (before the upload ends). Clicking it
+// opens the image window once the path is known. Returns { done(path), fail(msg) }.
+function imageToast(blob) {
+  const url = URL.createObjectURL(blob);
+  let path = null;
+  const label = el('span', { class: 'thumb-text' }, 'Saving...');
+  const t = el('div', { class: 'toast info thumb', role: 'status', title: 'Click to open the image' }, el('img', { src: url, alt: '' }), label);
+  t.addEventListener('click', () => { if (path) api('POST', '/api/panels', { type: 'image', title: path.split('/').pop(), props: { src: path } }).catch(() => {}); t.remove(); });
+  $('toasts').append(t);
+  const drop = () => { t.remove(); URL.revokeObjectURL(url); };
+  const timer = setTimeout(drop, 5000);
+  return {
+    done(p) { path = p; label.textContent = `Saved ${p.split('/').slice(-2).join('/')}`; clearTimeout(timer); setTimeout(drop, 3000); },
+    fail(msg) { clearTimeout(timer); drop(); toast(`Upload failed: ${msg}`, 'bad'); },
+  };
+}
 async function uploadImage(blob, name) {
+  const shown = imageToast(blob);
   try {
     const res = await fetch('/api/upload', { method: 'POST', headers: { 'x-filename': name || 'paste', 'content-type': blob.type || 'application/octet-stream' }, body: blob });
     const d = await res.json();
     if (!res.ok) throw new Error(d.error);
     typePath(d.path); // the absolute path on the box: that is what Claude reads
-    toast(`Saved ${d.path.split('/').slice(-2).join('/')}`);
+    shown.done(d.path);
     if (store.get('openImage', false)) api('POST', '/api/panels', { type: 'image', title: d.name, props: { src: d.path } }).catch(() => {});
     term.focus();
     return d;
-  } catch (e) { toast(`Upload failed: ${e.message}`, 'bad'); }
+  } catch (e) { shown.fail(e.message); }
 }
 // Any other file (a log, a PDF, a zip): uploaded into the uploads dir under its own name (numbered if taken), path typed.
 async function uploadFile(file) {
