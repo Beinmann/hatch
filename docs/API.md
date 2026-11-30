@@ -34,7 +34,7 @@ extra fields `placement x y w h minimized ws sticky folder folderOrder`; `folder
 (created on first use, with its own progress window; stored as `progress/plans/NAME.json`); `plan=default` is the unnamed plan. Without `plan` the
 only existing plan is used, and with two or more plans the answer is 409 listing them. `GET /api/progress/plans` lists `{name, steps, done}`,
 `DELETE /api/progress/plans/NAME` closes one. The SSE `snapshot` carries `plans` ({name: {diagram, steps}}) and a `plan` event
-(`{name, diagram, steps}` or `{name, removed: true}`) follows changes. `POST /api/examples/NAME/open` for an example marked `"perWindow": true` creates a fresh copy `NAME-N` each time. Static: `/widgets/NAME/*` (login; the page's own files load through the per-load `/widgets-r/SECRET/NAME/*` base), `/sdk.js` (no token), `/files/uploads/N.ext`, `/custom/custom.css|js`.
+(`{name, diagram, steps}` or `{name, removed: true}`) follows changes. `POST /api/examples/NAME/open` for an example marked `"perWindow": true` creates a fresh copy `NAME-N` each time. Timers: `POST /api/timers` `{name, duration, combine?, ws?}` starts a named timer (`duration` like `5m`, `1h30`, `90s`, `25:00`) in its own window, or in the shared one when `combine` is true or the setting says so; `GET|PUT /api/timers/mode` `{combine}` reads or sets that setting. Static: `/widgets/NAME/*` (login; the page's own files load through the per-load `/widgets-r/SECRET/NAME/*` base), `/sdk.js` (no token), `/files/uploads/N.ext`, `/custom/custom.css|js`.
 
 A note PATCH can include `ifMarkdown: ORIGINAL_TEXT` alongside `props.markdown`. It checks the latest disk
 content before writing and returns 409 for newer or malformed note files, preserving them; missing notes return 404.

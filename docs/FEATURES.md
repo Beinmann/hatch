@@ -120,6 +120,7 @@ saved macros in `commands.json`) are ignored without a warning. Macros and the h
 |---|---|
 | Saved layouts | `/api/layouts`, `hatch layout`, palette entries (workspaces and the leader key stay) |
 | TODO list | `hatch todo`, `hatch_todo_add`, the TODO section of the session report (checkboxes in notes stay: they work in any note) |
+| Timer windows: `hatch timer NAME DURATION` starts a named timer in its own draggable window (the timer example is per window; each copy shows one timer), `hatch set timer-windows combined` / `--combine` puts them in one shared Timer window, `--separate` overrides the setting | examples/widgets/timer, src/timers.js, test/timer-windows.test.js | server, CLI and parsing tested; widget layout not seen in a browser | combined setting is `timers.json` in the state dir; an already open shared window reloads when a timer is added |
 | Palette timers | `timer` entries in the palette (`watch` and `every` stay) |
 | Keyboard macros | recording and playback in `terminal.js`, palette entries, the `macro` flag of saved commands |
 | Terminal recording and playback | `src/record.js`, the player panel, `hatch record|play`, `/api/record` |

@@ -1,6 +1,8 @@
 <!doctype html>
 <meta charset="utf-8">
 <!-- Timers: type "5m", "1h30", "90s", "14:30" (clock time) or "10m pasta" and press Enter. Several can run at once.
+     Window modes: a copy named timer-N (one window per timer, the default; `hatch timer NAME DURATION` opens one) shows a single timer and
+     the input only while it is empty; the copy named timer (combined mode) keeps the grid of many timers.
      Every timer is one empty file in this widget's data/ folder; the NAME is the data:
        ID.DURATION_MS.START_MS.END_MS.STATE[.LABEL].t     STATE: r running, p paused (END_MS = time left), d finished
      so timers survive closing the widget, reloading the tab or restarting Hatch (a widget iframe has no storage of its own,
@@ -23,6 +25,8 @@
   #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:10px}
   #empty{color:var(--muted,#888);font-size:13px;text-align:center;padding:26px 0;opacity:.8}
   .card{position:relative;container-type:inline-size;padding:10px 8px 6px;border-radius:16px;text-align:center;background:color-mix(in srgb,var(--fg,#eee) 5%,transparent);border:1px solid color-mix(in srgb,var(--fg,#eee) 9%,transparent);animation:in .22s ease-out}
+  body.single.has #add,body.single.has #hint,body.single.has #chips{display:none}
+  body.single #grid{grid-template-columns:minmax(124px,260px);justify-content:center}
   @keyframes in{from{opacity:0;transform:scale(.92)}}
   .ring{display:block;width:100%;aspect-ratio:1;transform:rotate(-90deg)}
   .ring circle{fill:none;stroke-width:6;stroke-linecap:round}
@@ -168,7 +172,7 @@
       let r = els.get(t.id); if (!r) { r = build(t); els.set(t.id, r); }
       r.t0 = t; if (grid.children[i] !== r.c) grid.insertBefore(r.c, grid.children[i] || null);
     });
-    $('empty').hidden = timers.length > 0; draw();
+    $('empty').hidden = timers.length > 0; document.body.classList.toggle('has', timers.length > 0); draw();
   }
   function draw() {
     const now = Date.now();
@@ -209,6 +213,7 @@
 
   // ---- load what is saved; anything that ran out while the widget was closed is marked finished (and announced once) ----
   hatch.ready(() => {
+    document.body.classList.toggle('single', /-\d+$/.test(hatch.name || '')); // a per-window copy (timer-N) holds one timer; hatch.name is known only now
     call('list').then((names) => {
       const seen = new Map();
       for (const n of names || []) { const t = unname(n); if (t) seen.set(t.id, t); } // a stray duplicate id: the last one listed wins

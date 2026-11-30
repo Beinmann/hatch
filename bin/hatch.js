@@ -64,6 +64,9 @@ progress
   progress steps set FILE|-         replace steps.json
   progress step "TITLE|ID" STATUS [--detail TEXT] [--group NAME]
                                     STATUS: ${STEP_STATUS.join(' | ')}
+timer NAME DURATION [--combine|--separate]
+                                    start a named timer (5m, 1h30, 90s, 25:00; a bare number is minutes) in its own window, or in the shared Timer window with --combine
+                                    (or \`set timer-windows combined\`)
 noise [brown|pink|white|stop]      play that noise (default brown) in the Noise widget now, or stop it; reuses an open Noise window as it is, else opens one minimized; nothing is brought forward
 widgets   (see \`hatch widget new --help\` for the postMessage SDK)
   widget new NAME [--from example]  scaffold widgets/NAME: from an example (cpu, log-tail, ...) or, without --from, a minimal one
@@ -185,7 +188,7 @@ hatch widget open NAME --dock opens it in the dock column instead of as a floati
 
 function parse(argv) {
   const o = { _: [] };
-  const flags = new Set(['json', 'help', 'no-enter', 'text', 'direct', 'wait', 'open', 'always', 'force', 'full', 'fullscreen', 'no-focus', 'dry-run', 'yes', 'no-open', 'all', 'dock', 'abstract']);
+  const flags = new Set(['json', 'help', 'no-enter', 'text', 'direct', 'wait', 'open', 'always', 'force', 'full', 'fullscreen', 'no-focus', 'dry-run', 'yes', 'no-open', 'all', 'dock', 'abstract', 'combine', 'separate']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { o._.push(...argv.slice(i + 1)); break; }
@@ -669,6 +672,12 @@ async function main(argv) {
       const p = await api('POST', '/api/panels', { type: 'note', title: o.title || 'Note', props: { markdown: sub === '-' ? fs.readFileSync(0, 'utf8') : sub } });
       return console.log(`note open as ${p.id}`);
     }
+    case 'timer': { // a named timer; each gets its own window unless timers are combined (flag, or `set timer-windows combined`)
+      need(sub && rest[0], 'usage: timer NAME DURATION [--combine|--separate]   (for example: timer pasta 10m)');
+      need(!(o.combine && o.separate), 'use either --combine or --separate, not both');
+      const r = await api('POST', '/api/timers', { name: sub, duration: rest.join(' '), ...(o.combine && { combine: true }), ...(o.separate && { combine: false }), ...(ws && { ws }), autoFocus: false });
+      return say(o, r, `timer ${sub} started (${rest.join(' ')}) in ${r.combined ? 'the shared Timer window' : 'its own window'} ${r.id}`);
+    }
     case 'noise': { // drives the open Noise page through its `say` source; the widget plays (Web Audio runs in the browser)
       const what = sub || 'brown'; need(['brown', 'pink', 'white', 'stop'].includes(what), 'usage: noise [brown|pink|white|stop]');
       const here = ws || 'main'; const meta = new Map((await api('GET', '/api/widgets')).map((w) => [w.name, w]));
@@ -982,7 +991,7 @@ async function main(argv) {
       if (ws && ws !== 'main' && (sub === 'background' || sub === 'background-mode')) {
         try { bgDir = wsapi.workspaceDir(dir, wsapi.findWorkspace(dir, ws, [])); } catch (e) { if (e instanceof wsapi.WorkspaceError) throw new CliError(e.message); throw e; }
       }
-      const usage = 'usage: set background IMAGE|none, set background-mode fill|fit|stretch|center|tile, set transparency 0..100, set window-transparency 0..100|default|follow';
+      const usage = 'usage: set background IMAGE|none, set background-mode fill|fit|stretch|center|tile, set transparency 0..100, set window-transparency 0..100|default|follow, set timer-windows separate|combined';
       if (sub === 'transparency') {
         need(rest[0], usage);
         try { transparency.setTransparency(dir, rest[0]); } catch (e) { if (e instanceof transparency.TransparencyError) throw new CliError(`${e.message} (transparency left unchanged)`); throw e; }
@@ -997,6 +1006,11 @@ async function main(argv) {
         need(rest[0], usage);
         try { background.setMode(bgDir, rest[0]); } catch (e) { if (e instanceof background.BackgroundError) throw new CliError(`${e.message} (mode left unchanged)`); throw e; }
         return console.log(`background mode ${rest[0]} saved in ${bgDir}; open pages update by themselves`);
+      }
+      if (sub === 'timer-windows') {
+        need(['separate', 'combined'].includes(rest[0]), 'usage: set timer-windows separate|combined');
+        await api('PUT', '/api/timers/mode', { combine: rest[0] === 'combined' });
+        return console.log(`timers now open in ${rest[0] === 'combined' ? 'one shared window' : 'their own windows'}`);
       }
       if (sub !== 'background') throw new CliError(usage);
       need(rest[0], usage);

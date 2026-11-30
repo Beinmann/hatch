@@ -37,7 +37,7 @@ const settle = async (cond) => { for (let i = 0; i < 100 && !cond(); i++) await 
 test('timer example: put and list through /api/call keep a running timer, and a reloaded widget sees it again', async () => {
   const h = await startHatch();
   try {
-    assert.equal((await h.call('POST', '/api/examples/timer/open', {})).status, 200);
+    assert.equal((await h.call('POST', '/api/examples/timer/open', { shared: true })).status, 200);
     const data = path.join(h.stateDir, 'widgets', 'timer', 'data');
     const call = (source, arg) => h.call('POST', '/api/call', { widget: 'timer', source, arg });
     const end = Date.now() + 3600e3; const file = `abc1.600000.${Date.now()}.${end}.r.lunch.t`;

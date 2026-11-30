@@ -27,6 +27,7 @@ import { updateWidgets, widgetStatus, recordShipped, staleMessage, projectMeta, 
 import * as gitapi from './git.js';
 import { setPresenter, readPresenter, PresenterError } from './presenter.js';
 import { setFx, readFx, FxError, EFFECTS } from './fx.js';
+import { parseDuration, cleanLabel, writeTimer, readCombine, setCombine, TimerError } from './timers.js';
 import { setWindowTransparency, TransparencyError } from './transparency.js';
 import { findBackground, setBackground, clearBackground, setMode, BackgroundError } from './background.js';
 import * as wsapi from './workspaces.js';
@@ -225,7 +226,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
   function widgetWindowClosed(name) {
     if (typeof name !== 'string' || !NAME_RE.test(name)) return;
     procs.kill(name);
-    setImmediate(() => { if (state.widgetMeta(name)?.perWindow === true && !state.listPanels().some((q) => q.type === 'widget' && q.props?.name === name)) { fs.rmSync(path.join(l.widgets, name), { recursive: true, force: true }); state.rescan(); } });
+    setImmediate(() => { if (state.widgetMeta(name)?.perWindow === true && state.widgetMeta(name)?.copyOf && !state.listPanels().some((q) => q.type === 'widget' && q.props?.name === name)) { fs.rmSync(path.join(l.widgets, name), { recursive: true, force: true }); state.rescan(); } });
   }
   /** One window per copy: every open of a "perWindow" example (widget.json) makes a fresh copy NAME-N with empty data/. */
   function openPerWindow(name, meta, windowOptions) {
@@ -233,7 +234,28 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     const copy = `${name}-${n}`; const src = path.join(EXAMPLES, name);
     fs.cpSync(src, path.join(l.widgets, copy), { recursive: true, filter: (f) => path.relative(src, f).split(path.sep)[0] !== 'data' });
     atomicWrite(path.join(l.widgets, copy, 'widget.json'), `${JSON.stringify({ ...meta, copyOf: name }, null, 2)}\n`);
-    state.rescan(); return state.createPanel({ type: 'widget', props: { name: copy }, ...windowOptions });
+    if (typeof windowOptions.before === 'function') windowOptions.before(path.join(l.widgets, copy, 'data'));
+    const { before, ...panelOptions } = windowOptions; // eslint-disable-line no-unused-vars
+    state.rescan(); return state.createPanel({ type: 'widget', props: { name: copy }, ...panelOptions });
+  }
+  /** `hatch timer NAME DURATION`: a running timer in its own window (default), or in the one shared Timer window when the
+   *  setting (timers.json) or the request says combine. A shared window that is already open is reloaded to show it. */
+  function startTimer(b) {
+    let ms; try { ms = parseDuration(b?.duration); } catch (e) { if (e instanceof TimerError) throw new HttpError(400, e.message); throw e; }
+    const label = cleanLabel(b?.name); const shown = label.replace(/_/g, ' ');
+    const combine = typeof b?.combine === 'boolean' ? b.combine : readCombine(stateDir);
+    const opts = {}; for (const key of ['ws', 'autoFocus', 'minimized']) if (b?.[key] !== undefined) opts[key] = b[key];
+    if (!combine) {
+      const win = openExample('timer', { ...opts, shared: false, title: shown ? `Timer: ${shown}` : undefined, before: (data) => writeTimer(data, label, ms) });
+      return { ...win, combined: false };
+    }
+    const ws = opts.ws || 'main';
+    let win = state.listPanels().find((q) => q.type === 'widget' && q.props?.name === 'timer' && (q.ws || 'main') === ws);
+    if (!fs.existsSync(path.join(l.widgets, 'timer'))) fs.cpSync(path.join(EXAMPLES, 'timer'), path.join(l.widgets, 'timer'), { recursive: true });
+    writeTimer(path.join(l.widgets, 'timer', 'data'), label, ms);
+    state.rescan();
+    if (win) state.bumpWidget('timer'); else win = state.createPanel({ type: 'widget', props: { name: 'timer' }, ...opts });
+    return { ...win, combined: true };
   }
 
   const limits = createLimits({ probe: limitsProbe });
@@ -395,8 +417,10 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     if (name === 'trash') return state.listPanels().find((q) => q.type === 'trash') || state.createPanel({ type: 'trash', title: 'Trash' }); // one trash window is enough
     const dir = path.join(l.widgets, name);
     let exampleMeta = {}; try { exampleMeta = JSON.parse(fs.readFileSync(path.join(EXAMPLES, name, 'widget.json'), 'utf8')); } catch { /* an example without a readable widget.json opens as before */ }
-    if (exampleMeta.perWindow === true) {
-      const opts = {}; for (const key of ['w', 'h', 'autoFocus', 'maximized', 'ws', 'placement']) if (options?.[key] !== undefined) opts[key] = options[key];
+    // the timer is per window unless the combine setting (or options.shared) asks for the one shared window; startTimer opens that itself
+    const shared = name === 'timer' && (options?.shared === true || (options?.shared === undefined && readCombine(stateDir)));
+    if (exampleMeta.perWindow === true && !shared) {
+      const opts = {}; for (const key of ['w', 'h', 'autoFocus', 'maximized', 'ws', 'placement', 'title', 'before', 'minimized']) if (options?.[key] !== undefined) opts[key] = options[key];
       return openPerWindow(name, exampleMeta, opts);
     }
     if (!fs.existsSync(dir)) { fs.cpSync(path.join(EXAMPLES, name), dir, { recursive: true }); recordShipped(stateDir, name); }
@@ -869,6 +893,9 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
       }
       if (p === '/api/desktop' && m === 'POST') return json(res, 200, openDesktop());
       if (p === '/api/boards' && m === 'GET') return json(res, 200, listBoardFiles(stateDir, state.widgetNames(), (n) => state.widgetMeta(n), (n) => !!state.getPanel(`w-${n}`)));
+      if (p === '/api/timers' && m === 'POST') return json(res, 200, startTimer(await readJson(req)));
+      if (p === '/api/timers/mode' && m === 'GET') return json(res, 200, { combine: readCombine(stateDir) });
+      if (p === '/api/timers/mode' && m === 'PUT') { const b = await readJson(req); if (typeof b?.combine !== 'boolean') throw new HttpError(400, 'combine must be true or false'); setCombine(stateDir, b.combine); return json(res, 200, { combine: b.combine }); }
       if (p === '/api/examples' && m === 'GET') return json(res, 200, exampleList());
       if ((g = /^\/api\/examples\/([\w-]+)\/open$/.exec(p)) && m === 'POST') return json(res, 200, openExample(g[1], await readJson(req)));
       if ((g = /^\/api\/git\/(status|stage|unstage|commit|push)$/.exec(p))) {

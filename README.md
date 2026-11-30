@@ -287,6 +287,7 @@ name, so a widget does not hardcode where it lives.
 
 A widget can keep what it writes at run time (downloads, saved items) in `widgets/NAME/data/` and load it with a relative URL such as `data/x.png` (the widget page is served with a per-load secret base path; absolute `/widgets/NAME/...` URLs need a login the sandboxed frame cannot send);
 changes in that top-level folder do not reload the widget, while changes anywhere else in the widget directory do.
+`hatch timer NAME DURATION` starts a named timer; every timer gets its own window (a per-window copy of the timer example), or all share one Timer window after `hatch set timer-windows combined` (or per call with `--combine` / `--separate`).
 `timer` and `pomodoro` use this to survive a reload: their state is the name of an empty file in `data/` (see the comment at the top of each `index.html`), written through exec sources and `hatch.call`, because a widget iframe has no storage of its own.
 
 **One copy per window.** A widget whose `widget.json` has `"perWindow": true` (the notebook) is copied again on every `hatch widget open NAME` as `NAME-1`, `NAME-2`, ... with an empty `data/`; closing its window ends its processes and deletes the copy, data included (a copy left without a window, for instance after hand-editing `panels/`, is removed at the next start).

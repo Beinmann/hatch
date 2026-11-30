@@ -164,7 +164,7 @@ test('widget processes: a missing python3 gives a readable message instead of a 
 
 test('widget processes: any widget can declare a proc source; a perWindow copy without a window is removed at start', async () => {
   const dir = tmp(); const state = path.join(dir, '.hatch');
-  const meta = { perWindow: true, sources: [{ name: 'p', kind: 'proc', cmd: 'cat' }] };
+  const meta = { perWindow: true, copyOf: 'nb', sources: [{ name: 'p', kind: 'proc', cmd: 'cat' }] };
   for (const n of ['orphan']) { fs.mkdirSync(path.join(state, 'widgets', n, 'data'), { recursive: true }); fs.writeFileSync(path.join(state, 'widgets', n, 'index.html'), 'x'); fs.writeFileSync(path.join(state, 'widgets', n, 'widget.json'), JSON.stringify(meta)); }
   const hatch = createHatch({ stateDir: state, host: '127.0.0.1', port: 0, attach: ['cat'], cwd: dir, pollState: true, findBin: () => null });
   const base = `http://127.0.0.1:${await hatch.listen()}`; const headers = { 'x-token': hatch.token, 'content-type': 'application/json' };

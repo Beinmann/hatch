@@ -3,6 +3,7 @@
  "w": 360,
  "h": 340,
  "placement": "float",
+ "perWindow": true,
  "sources": [
   {
    "name": "list",
