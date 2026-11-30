@@ -355,3 +355,7 @@ button.danger:not(:disabled){background:#dc2626;color:#fff;border-color:#dc2626}
 #moremenu button.active{color:var(--accent)}
 #moremenu .kbd{color:var(--muted);font:11px var(--mono)}
 #moremenu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+
+/* Presenter mode (screenshare): the page zooms its bars and dock; terminal text is scaled in terminal.js, transparency and effects are switched off in app.js */
+.presenting #bar,.presenting #taskbar,.presenting #dock{zoom:var(--pz,1)}
+#presenterchip[hidden]{display:none}

@@ -19,6 +19,7 @@ import { layout, NAME_RE, STEP_STATUS } from '../src/state.js';
 import * as background from '../src/background.js';
 import * as wsapi from '../src/workspaces.js';
 import * as transparency from '../src/transparency.js';
+import { setPresenter, readPresenter, PresenterError } from '../src/presenter.js';
 import { setFx, readFx, FxError, EFFECTS } from '../src/fx.js';
 import { parseEvery } from '../src/schedules.js';
 import { groupWindows, resolveWindow, folderNameProblem, deletePatches, renamePatches, folderOf, joinPatches } from '../public/folders.js';
@@ -143,6 +144,9 @@ background effects (behind the terminal text, visible at any transparency)
   fx list                           all effects, the active one marked with *
   fx NAME | off                     switch the effect of this workspace (--ws NAME or $HATCH_WORKSPACE, else main; matrix rain goo snow starfield aurora fireflies embers ripples breathing constellation; saved in fx.json; open pages update by themselves)
   fx [NAME] --intensity 0-100       how strong the effect is (default 50, kept per effect; no NAME = the active one)
+presenter mode (screenshare: opaque, no effect, larger; your saved settings are not touched)
+  presenter [on|off|toggle]         switch it (default toggle; --zoom 1-3, default 1.25, is kept for next time). Saved in presenter.json; open pages update by themselves
+  presenter status                  show whether it is on and the zoom
 desktop
   windows transparency 0..100       set the transparency of every window that is open right now (each kept per window, like leader o)
   desktop                           open a set of live gadgets (graph, system, clock, top, git, log) plus the progress panel
@@ -879,6 +883,15 @@ async function main(argv) {
       need(sub, 'usage: copy "text"   or   some-command | hatch copy -'); const text = sub === '-' ? fs.readFileSync(0, 'utf8') : [sub, ...rest].join(' ');
       need(text, 'nothing to copy'); const r = await api('POST', '/api/copy', { text, label: o.label || '' });
       return console.log(`sent ${r.bytes} bytes to the browser clipboard`);
+    }
+    case 'presenter': {
+      // server-wide (one screen is shared), so no workspace; the file is read by the server, which tells the pages
+      const mode = sub === 'status' ? 'status' : sub || 'toggle';
+      try {
+        if (!['status', 'on', 'off', 'toggle'].includes(mode)) throw new CliError(`unknown presenter mode ${JSON.stringify(mode)}; use on, off, toggle or status`);
+        const r = mode === 'status' ? readPresenter(dir) : setPresenter(dir, mode === 'toggle' ? 'toggle' : mode === 'on', o.zoom);
+        return say(o, { on: r.on, zoom: r.zoom }, r.on ? `presenter mode on (zoom ${r.zoom}); \`hatch presenter off\` restores your settings. Open pages update by themselves.` : `presenter mode off${mode === 'status' ? ` (zoom ${r.zoom} when on)` : '; your own transparency, effect and font size are back'}`);
+      } catch (e) { if (e instanceof PresenterError) throw new CliError(e.message); throw e; }
     }
     case 'fx': {
       // the effect belongs to the calling workspace (--ws, else $HATCH_WORKSPACE, else main); its fx.json is in that workspace's dir

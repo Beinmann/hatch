@@ -33,6 +33,7 @@ function themeFromCss() {
 
 export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () => {}, onOpenFile = () => {}, onClipboard = () => {}, onStatus, reconnectUi, shortcuts = () => false, fontSize = 14, onFontSize = () => {}, base = '/api/term', initialCmd = null, onEnded = null }) {
   const css = getComputedStyle(document.documentElement);
+  let baseFont = fontSize; let zoomF = 1; // the saved size, and the presenter zoom factor on top of it
   const term = new Terminal({
     allowTransparency: true, allowProposedApi: true, // proposed API: the Unicode width tables
     cursorBlink: true, fontSize, scrollback: 5000, fontFamily: `${css.getPropertyValue('--mono') || 'monospace'}, 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji'`,
@@ -110,6 +111,7 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
   });
 
   let resizeTimer = null;
+  const applyFont = () => { term.options.fontSize = Math.max(8, Math.min(64, Math.round(baseFont * zoomF))); pushSize(); };
   const pushSize = () => {
     if (closed) return;
     clearTimeout(resizeTimer);
@@ -218,7 +220,9 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
     sendText: (text) => { if (!closed && opened && !readOnly()) term.paste(text); },
     type: (text) => send(text), // raw keystrokes (saved commands: text plus Enter)
     fit: pushSize, term,
-    setFontSize(delta) { if (closed) return; term.options.fontSize = Math.max(8, Math.min(32, (term.options.fontSize || 14) + delta)); onFontSize(term.options.fontSize); pushSize(); },
+    setFontSize(delta) { if (closed) return; baseFont = Math.max(8, Math.min(32, baseFont + delta)); onFontSize(baseFont); applyFont(); },
+    /** Presenter zoom: a factor on top of the saved font size; never saved, 1 restores the saved size exactly. */
+    setZoom(z) { if (closed) return; zoomF = Number.isFinite(z) && z > 0 ? z : 1; applyFont(); },
     isOpen: () => opened,
   };
 }

@@ -25,6 +25,7 @@ import * as discover from './discover.js';
 import { resolveBoardFile, boardFileMeta, boardWidgetName, defaultBoardFile, migrateOldDefault, listBoardFiles } from './board-file.js';
 import { widgetStatus, recordShipped, staleMessage, projectMeta, staleProjectCopies } from './update-widgets.js';
 import * as gitapi from './git.js';
+import { setPresenter, readPresenter, PresenterError } from './presenter.js';
 import { setFx, readFx, FxError, EFFECTS } from './fx.js';
 import { setWindowTransparency, TransparencyError } from './transparency.js';
 import { findBackground, setBackground, clearBackground, setMode, BackgroundError } from './background.js';
@@ -804,6 +805,13 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(fs.readFileSync(f, 'utf8'));
       }
 
+      if (p === '/api/presenter') {
+        if (m === 'GET') { const { on, zoom } = readPresenter(stateDir); return json(res, 200, { on, zoom }); }
+        if (m === 'POST') { // the file is the source of truth; the watcher then pushes the change to the pages
+          try { const b = await readJson(req); const r = setPresenter(stateDir, b?.on === undefined && b?.zoom === undefined ? 'toggle' : b.on, b?.zoom); state.rescan(); return json(res, 200, r); }
+          catch (e) { if (e instanceof PresenterError) throw new HttpError(400, e.message); throw e; }
+        }
+      }
       if (p === '/api/fx') {
         // effects belong to one workspace: ?ws=NAME (GET) or "ws" in the body (POST); none means main
         const fxDir = (name) => { try { return name && name !== 'main' ? wsapi.workspaceDir(stateDir, wsapi.findWorkspace(stateDir, String(name), [])) : stateDir; } catch (e) { if (e instanceof wsapi.WorkspaceError) throw new HttpError(e.status || 404, e.message); throw e; } };

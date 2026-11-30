@@ -47,11 +47,15 @@ const store = {
 };
 
 // ---- transparency (state dir transparency.json, percent 0..100): --opa is how opaque the backgrounds stay ----
-const applyTransparency = (pct) => { const r = document.documentElement; const n = Number.isFinite(pct) ? pct : 30; r.style.setProperty('--opa', `${100 - n}%`); r.classList.add('has-tr'); term?.retheme?.(); }; // always on: 0 = fully opaque even with a background image set
+// Presenter mode (presenter.json) is a layer on top: it shows opaque, no effect and a zoom while keeping the saved values here, so turning it off restores them.
+let presenter = { on: false, zoom: 1.25 }; let savedTr = 30; let savedWinTr = 0;
+const applyTransparency = (pct) => { savedTr = Number.isFinite(pct) ? pct : 30; paintTransparency(); };
+const applyWinTransparency = (t) => { savedWinTr = t; wm.setDefaultTransparency(presenter.on ? 0 : t); };
+const paintTransparency = () => { const r = document.documentElement; const n = presenter.on ? 0 : savedTr; r.style.setProperty('--opa', `${100 - n}%`); r.classList.add('has-tr'); term?.retheme?.(); }; // always on: 0 = fully opaque even with a background image set
 // ---- background effect (state dir fx.json; pushed in the snapshot and by the 'fx' event; drawn by public/fx.js) ----
 let fxs = {}; // workspace name -> { effect, intensity }; each workspace has its own effect
 const fxOf = () => fxs[wm.current()] || { effect: null, intensity: 50 };
-const applyFx = () => { const f = fxOf(); fxCtl.set(f.effect, f.intensity); };
+const applyFx = () => { const f = presenter.on ? { effect: null, intensity: 50 } : fxOf(); fxCtl.set(f.effect, f.intensity); };
 const fxSet = (body) => api('POST', '/api/fx', { ...body, ws: wm.current() }).catch((e) => toast(e.message, 'bad'));
 const fxClosePop = () => { $('fxpop').hidden = true; $('fxhint').setAttribute('aria-expanded', 'false'); };
 // The popover shows the intensity slider while an effect runs, and the list of effects to turn one on while none does (the list comes from /api/fx).
@@ -62,6 +66,14 @@ function fxShowPop() {
     $('fxlist').replaceChildren(...(f.effects || []).map((n) => el('button', { type: 'button', onclick: () => { fxClosePop(); fxSet({ effect: n }); } }, n)));
   }).catch((e) => { $('fxlist').textContent = `Could not load the list (${e.message}). Run: hatch fx <name>`; });
 }
+function applyPresenter() {
+  const r = document.documentElement; r.classList.toggle('presenting', presenter.on); r.style.setProperty('--pz', String(presenter.on ? presenter.zoom : 1));
+  $('presenterchip').hidden = !presenter.on; $('presenterchip').textContent = `presenter ${presenter.zoom}x (click to turn off)`;
+  paintTransparency(); wm.setForceOpaque(presenter.on); wm.setDefaultTransparency(presenter.on ? 0 : savedWinTr); applyFx();
+  for (const e of terms.values()) e.ctl?.setZoom(presenter.on ? presenter.zoom : 1);
+}
+const presenterSet = (body) => api('POST', '/api/presenter', body).catch((e) => toast(e.message, 'bad'));
+$('presenterchip').addEventListener('click', () => presenterSet({ on: false }));
 const fxCtl = createFx({ canvas: $('fx'), getXterm: () => term?.term || null, onChange: (name) => { const b = $('fxhint'); b.classList.toggle('off', !name); b.classList.toggle('ok', !!name); b.title = name ? 'Background effect is on; click for options' : 'Background effect is off; click to choose one'; $('fxname').textContent = name ? `fx ${name}` : 'fx: off'; fxShowPop(); } });
 $('fxhint').addEventListener('click', () => { const open = $('fxpop').hidden; $('fxpop').hidden = !open; $('fxhint').setAttribute('aria-expanded', String(open)); if (open) fxShowPop(); if (open) { const v = fxOf().intensity; $('fxint').value = v; $('fxival').textContent = v; } });
 $('fxoff').addEventListener('click', () => { fxClosePop(); fxSet({ effect: 'off' }); });
@@ -94,7 +106,7 @@ let bellList = [];
 function paintBell() {
   const n = bellList.length; $('bell').hidden = !n; $('bellcount').textContent = String(n);
   $('bell').setAttribute('aria-label', `Warnings: ${n}`); $('bell').title = `${n} warning${n === 1 ? '' : 's'}: click for how to fix`;
-  $('bellpop').replaceChildren(...bellList.map((w) => el('div', { class: 'bw' }, el('span', {}, w.message), el('span', { class: 'muted' }, 'Fix: ', el('code', {}, w.fix)))));
+  $('bellpop').replaceChildren(...bellList.map((w) => el('div', { class: 'bw' }, el('span', {}, w.message), el('span', { class: 'muted' }, 'Fix: ', el('code', {}, w.fix))));
   if (!n) { $('bellpop').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); }
 }
 function loadBell() {
@@ -312,7 +324,7 @@ function connectEvents() {
     for (const id of askDrafts.keys()) if (!pendingAsks.some((question) => question.id === id)) askDrafts.delete(id);
     showAsk();
     gotSnapshot = true; if (s.info.viewOnly) { document.body.classList.add('viewonly'); } loadCustom(s.info.custom); info = s.info; loadBell(); $('session').textContent = `tmux: ${s.info.session}`;
-    setBackgrounds(s.backgrounds || {}); setWorkspaces(s.workspaces || [{ name: 'main', id: 'main' }]); presenceCounts = s.presence || {}; paintPresence(); applyTransparency(s.transparency); wm.setDefaultTransparency(s.windowTransparency); fxs = { ...(s.fxs || (s.fx?.effect ? { main: s.fx } : {})) }; applyFx();
+    setBackgrounds(s.backgrounds || {}); setWorkspaces(s.workspaces || [{ name: 'main', id: 'main' }]); presenceCounts = s.presence || {}; paintPresence(); applyTransparency(s.transparency); applyWinTransparency(s.windowTransparency); presenter = { ...presenter, ...(s.presenter || { on: false }) }; applyPresenter(); fxs = { ...(s.fxs || (s.fx?.effect ? { main: s.fx } : {})) }; applyFx();
     widgets.clear(); for (const w of s.widgets) widgets.set(w.name, w);
     progressState = s.progress; for (const f of progressListeners) f(progressState);
     plansState.clear(); for (const [n, v] of Object.entries(s.plans || {})) plansState.set(n, v); for (const [n, v] of plansState) for (const f of planListeners) f(n, v);
@@ -323,7 +335,8 @@ function connectEvents() {
     routeOnce();
     reportPresence();
   });
-  es.addEventListener('transparency', (e) => { const d = JSON.parse(e.data); applyTransparency(d.transparency); wm.setDefaultTransparency(d.windowTransparency); });
+  es.addEventListener('transparency', (e) => { const d = JSON.parse(e.data); applyTransparency(d.transparency); applyWinTransparency(d.windowTransparency); });
+  es.addEventListener('presenter', (e) => { presenter = { ...presenter, ...JSON.parse(e.data) }; applyPresenter(); });
   es.addEventListener('fx', (e) => { const d = JSON.parse(e.data); if (d.effect) fxs[d.ws || 'main'] = { effect: d.effect, intensity: d.intensity }; else delete fxs[d.ws || 'main']; applyFx(); });
   es.addEventListener('background', (e) => { const d = JSON.parse(e.data); if (d.background) backgrounds[d.ws || 'main'] = d.background; else delete backgrounds[d.ws || 'main']; applyBackground(backgrounds[wm.current()]); });
   es.addEventListener('workspaces', (e) => setWorkspaces(JSON.parse(e.data).workspaces));
@@ -427,6 +440,7 @@ function makeTerm(w) {
     // Ctrl+Shift+F/Z/G/1..9 stay with the page (the leader key is handled before xterm sees it); Ctrl+B etc. all go to tmux.
     shortcuts: (ev) => (isPaletteKey(ev) ? (ev.preventDefault(), true) : ev.ctrlKey && ev.shiftKey && (['KeyF', 'KeyZ', 'KeyG'].includes(ev.code) || /^Digit[1-9]$/.test(ev.code)) ? (ev.preventDefault(), true) : false),
   });
+  e.ctl.setZoom(presenter.on ? presenter.zoom : 1);
   return e;
 }
 /** Shows the terminal of workspace `name` (creating and connecting it the first time). */
@@ -976,6 +990,7 @@ const palette = createPalette({
     const add = (label, hint, run) => out.push({ label, hint, run });
     add('Toggle dock', 'leader s', toggleDock);
     add('Reconnect terminal', '', () => term.connect());
+    add(presenter.on ? 'Presenter mode: off' : 'Presenter mode: on', 'screenshare: opaque, no effects, larger; hatch presenter', () => presenterSet({ on: !presenter.on }));
     add('Larger terminal font', '', () => term.setFontSize(+1));
     add('Smaller terminal font', '', () => term.setFontSize(-1));
     add('Open desktop gadgets', 'graph, system, clock, top, git, log', () => api('POST', '/api/desktop', {}));
