@@ -107,6 +107,8 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
     // Ctrl+V / Ctrl+Shift+V: leave it to the browser's paste event. xterm would also send a raw ^V to the program, and Claude Code
     // answers that by reading the BOX's clipboard ("no image in clipboard"). Pasted images are handled by the page (app.js).
     if (e.type === 'keydown' && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'v') return false;
+    // Alt+O: leave it to the browser (an extension hotkey). Returning false makes xterm neither send it to the shell nor cancel it.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyO') return false;
     return true;
   });
 
