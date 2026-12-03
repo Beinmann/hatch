@@ -106,8 +106,13 @@
       type = n.c; play(); if (n.e) arm(n.e); render(); blockedCheck();
     }).catch(() => {});
   }
+  // Resolves true when the browser refused to start audio (no click on the page yet): the state is then "not playing" with a visible hint.
   function blockedCheck() {
-    setTimeout(() => { if (playing() && ctx.state !== 'running') { stop(); render(); $('sub').textContent = 'The browser blocked audio: click Play once.'; } }, 500);
+    return new Promise((resolve) => setTimeout(() => {
+      const blocked = playing() && ctx.state !== 'running';
+      if (blocked) { stop(); render(); $('sub').textContent = 'The browser blocked audio: click Play once.'; }
+      resolve(blocked);
+    }, 500));
   }
   // Builds the node chain from the looping source to the volume gain; returns the node the source connects to.
   function chain(c, kind) {
@@ -163,5 +168,30 @@
     if (!TYPES.includes(m.c)) return;
     type = m.c; play(); arm(); render(); save(); blockedCheck();
   }));
+  // `hatch widget action noise ACTION [JSON]` (the SDK relays it from the page): play [{type, volume}], pause, type TYPE, volume 0-100, status.
+  // Every answer says what is true now; a start the browser blocked answers ok:false, blocked:true (audio needs one click on the page first).
+  const status = (extra) => ({ ok: true, playing: playing(), type, volume: +$('v').value, ...(endsAt && { stopsAt: endsAt }), ...extra });
+  const arg = (p, key) => (p && typeof p === 'object' ? p[key] : p);
+  function setVolume(v) {
+    if (v === undefined || v === null || v === '' || !(+v >= 0 && +v <= 100)) throw new Error('volume must be a number from 0 to 100');
+    $('v').value = Math.round(+v); if (gain) gain.gain.value = level(); save();
+  }
+  function setType(t) {
+    if (!TYPES.includes(t)) throw new Error(`type must be one of ${TYPES.join(', ')}`);
+    type = t; if (playing()) play(); render(); save();
+  }
+  hatch.onAction('status', () => status());
+  hatch.onAction('pause', () => { stop(); render(); return status(); });
+  hatch.onAction('volume', (p) => { setVolume(arg(p, 'volume')); return status(); });
+  hatch.onAction('type', (p) => { setType(arg(p, 'type')); return status(); });
+  hatch.onAction('play', async (p) => {
+    if (arg(p, 'volume') !== undefined) setVolume(arg(p, 'volume'));
+    if (arg(p, 'type') !== undefined) { const t = arg(p, 'type'); if (!TYPES.includes(t)) throw new Error(`type must be one of ${TYPES.join(', ')}`); type = t; save(); }
+    if (!playing()) { play(); arm(); } else if (arg(p, 'type') !== undefined) play();
+    render();
+    if (!playing()) return { ...status(), ok: false, error: $('sub').textContent || 'audio could not start' };
+    if (await blockedCheck()) return { ...status(), ok: false, blocked: true, error: 'the browser blocked audio until the page gets a click: click Play in the Noise window once, then try again' };
+    return status();
+  });
   render(); load();
 </script>

@@ -3,9 +3,10 @@
 //   hatch.call('pick', 'a.jpg').then((value) => ...)   run an exec source once; the argument arrives as $HATCH_ARG
 //   hatch.ai('commit-message')   ask for an AI suggestion (resolves with the answer, which is only a suggestion); widget.json must list the task in "ai"
 //   hatch.off('cpu')  hatch.resize(w, h)  hatch.log(text)  hatch.theme  hatch.ready(fn)
+//   hatch.onAction('play', (payload) => result)   handle `hatch widget action NAME play [JSON]`; the return value (or a promise) goes back to the CLI. Return { ok: false, error } to report a failure honestly
 //   hatch.saveScreenshot({ abstract })   download a PNG of this widget (abstract: text as grey bars); `hatch widget screenshot NAME` asks for one too
 (() => {
-  const handlers = {}; const readyFns = []; let initialised = false; const pending = new Map(); let nextId = 1;
+  const handlers = {}; const actionHandlers = {}; const readyFns = []; let initialised = false; const pending = new Map(); let nextId = 1;
   const post = (msg) => parent.postMessage(msg, '*');
   const hatch = {
     theme: {}, name: '', sources: [],
@@ -26,6 +27,7 @@
     resize(w, h) { post({ type: 'resize', w, h }); },
     log(text) { post({ type: 'log', text: String(text) }); },
     saveScreenshot(opts) { post({ type: 'screenshot-save', abstract: !!(opts && opts.abstract) }); },
+    onAction(action, fn) { actionHandlers[String(action)] = fn; },
     ready(fn) { if (initialised) fn(); else readyFns.push(fn); },
   };
   let shotLoad = null;
@@ -56,6 +58,12 @@
     } else if (m.type === 'result') {
       const p = pending.get(m.id); pending.delete(m.id);
       if (p) { if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); }
+    } else if (m.type === 'hatch-action') {
+      // the host relays `hatch widget action`; no handler for it is an answer too, so the CLI can say so
+      const reply = (r) => post({ type: 'hatch-action-result', rid: m.rid, ...r });
+      const fn = actionHandlers[m.action];
+      if (!fn) return reply({ handled: false });
+      Promise.resolve().then(() => fn(m.payload)).then((result) => reply({ handled: true, result: result === undefined ? null : result }), (err) => reply({ error: err.message }));
     } else if (m.type === 'hatch-screenshot') {
       // the host asks for a PNG of this page; the renderer (shot.js) is loaded the first time
       const reply = (r) => post({ type: 'hatch-screenshot-result', rid: m.rid, ...r });

@@ -45,7 +45,7 @@ import { LAYOUT_FILE, entriesFromPanels, writeLayout, readLayout } from '../src/
 const EXAMPLES = fileURLToPath(new URL('../examples/widgets/', import.meta.url));
 
 // every `hatch widget SUB`; anything else is a widget name (`hatch widget NAME` opens it)
-const WIDGET_SUBS = ['new', 'add', 'list', 'boards', 'open', 'close', 'rm', 'reload', 'save', 'restore', 'screenshot', 'generate', 'examples'];
+const WIDGET_SUBS = ['new', 'add', 'list', 'boards', 'open', 'close', 'rm', 'reload', 'save', 'restore', 'screenshot', 'action', 'generate', 'examples'];
 const HELP = `hatch: drive the Hatch page from the terminal (the server is run with \`hatch-server\`: serve, start, stop, restart, status, url, doctor, service)
 
 agent integration
@@ -78,6 +78,7 @@ widgets   (see \`hatch widget new --help\` for the postMessage SDK)
                                     restore opens missing widgets, moves and resizes open ones, un-minimizes them, closes nothing
   widget boards                      list known board files (open or not); reopen one with widget open board FILE
   widget open board [FILE.board.json]  a board (no FILE: the default board, ~/.hatch/boards/default.board.json) that autosaves straight to that file (created on the first save; relative to here). Boards always live in a file, so closing the window keeps it
+  widget action NAME ACTION [JSON]  tell an open widget to do something (the widget registers handlers with hatch.onAction in /sdk.js), e.g. widget action noise play '{"type":"brown"}'. Prints what the widget answered; exit 1 if it reports a failure, e.g. the browser blocked audio. Needs an open Hatch browser tab; Noise: play [{"type","volume"}], pause, type TYPE, volume 0-100, status
   widget screenshot NAME [--out FILE.png] [--abstract] [--scale N]   PNG of an open board or widget window, drawn by the open browser tab (no headless browser; fails if no tab is open). NAME: window id, widget name, or board file name. Default 2x; --abstract replaces text with grey bars (layout and colors only). Prints the path, so an agent can read the PNG
   widget examples                   list the example widgets (also in the palette)
   widget generate "DESCRIPTION" [--name N]   ask \`claude -p\` to write a widget from a description, then open it
@@ -151,6 +152,7 @@ presenter mode (screenshare: opaque, no effect, larger; your saved settings are 
   presenter [on|off|toggle]         switch it (default toggle; --zoom 1-3, default 1.25, is kept for next time). Saved in presenter.json; open pages update by themselves
   presenter status                  show whether it is on and the zoom
 desktop
+  window minimize NAME | window restore NAME    minimize or bring back one window (NAME = id from \`hatch panels\`, widget name or unique title); nothing else is focused or moved
   windows transparency 0..100       set the transparency of every window that is open right now (each kept per window, like leader o)
   desktop                           open a set of live gadgets (graph, system, clock, top, git, log) plus the progress panel
 git (Magit-lite window)
@@ -492,6 +494,17 @@ async function main(argv) {
         return console.log(`generated ${wdir}\nwidget ${gname} open as ${p.id}`);
       }
       if (sub === 'save' || sub === 'restore') return widgetLayout(api, o, sub, rest[0], ws || 'main');
+      if (sub === 'action') {
+        const usage = 'usage: widget action NAME ACTION [JSON]';
+        need(name && rest[1], usage);
+        let payload; if (rest[2] !== undefined) { try { payload = JSON.parse(rest.slice(2).join(' ')); } catch (e) { throw new CliError(`${usage}\nthe payload is not valid JSON (${e.message}); quote it: widget action noise play '{"type":"brown"}'`); } }
+        const r = await api('POST', '/api/widget-action', { name, action: rest[1], ...(payload !== undefined && { payload }), ...(ws && { ws }) });
+        if (!r.handled) throw new CliError(`window ${r.panel} has no handler for "${rest[1]}" (the widget has to call hatch.onAction('${rest[1]}', fn); an old copy may need: hatch-server update-widgets NAME)`);
+        const failed = r.result && typeof r.result === 'object' && r.result.ok === false;
+        say(o, r, r.result === null || r.result === undefined ? 'done' : JSON.stringify(r.result));
+        if (failed) process.exitCode = 1;
+        return;
+      }
       if (sub === 'screenshot') {
         need(name, 'usage: widget screenshot NAME [--out FILE.png] [--abstract] [--scale N]');
         need(o.scale === undefined || (Number(o.scale) >= 0.25 && Number(o.scale) <= 4), '--scale must be a number from 0.25 to 4');
@@ -1018,6 +1031,16 @@ async function main(argv) {
       try { background.setBackground(bgDir, background.readImageFile(path.resolve(rest[0]))); }
       catch (e) { if (e instanceof background.BackgroundError) throw new CliError(`${e.message} (background left unchanged)`); throw e; }
       return console.log(`background saved in ${bgDir}; open pages update by themselves (the server must be running to show it)`);
+    }
+    case 'window': {
+      const usage = 'usage: window minimize NAME | window restore NAME';
+      need(sub === 'minimize' || sub === 'restore', usage); need(rest[0], usage);
+      const fws = ws || 'main'; const panels = await api('GET', '/api/panels');
+      let win; try { win = resolveWindow(panels, fws, rest[0]); } catch (e) { try { win = resolveWindow(panels, fws, rest[0].toLowerCase()); } catch { throw new CliError(e.message); } }
+      const hide = sub === 'minimize';
+      if ((win.minimized === true) === hide) return console.log(`${win.id} is already ${hide ? 'minimized' : 'open'}`);
+      await api('PATCH', `/api/panels/${encodeURIComponent(win.id)}`, { minimized: hide });
+      return console.log(`${win.id} ${hide ? 'minimized' : 'restored'}`);
     }
     case 'windows': {
       const usage = 'usage: windows transparency 0..100';

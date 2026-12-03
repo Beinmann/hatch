@@ -187,7 +187,17 @@ async function answerScreenshot(d) {
   } catch (e) { await reply({ error: e.message }); }
 }
 
+const actors = new Map(); // panel id -> deliver(action, payload) of an open widget window
+// The server relayed a widget action to this tab: hand it to the widget iframe and post its answer back.
+async function answerAction(d) {
+  const reply = (body) => api('POST', `/api/widget-action/${d.id}`, body).catch((e) => toast(`widget action not delivered: ${e.message}`, 'bad'));
+  const deliver = actors.get(d.panel);
+  if (!deliver) return reply({ error: 'that window is not open in this tab (is it in another workspace?)' });
+  try { await reply(await deliver(d.action, d.payload)); } catch (e) { await reply({ error: e.message }); }
+}
+
 const ctx = {
+  registerAction: (id, fn) => { actors.set(id, fn); return () => { if (actors.get(id) === fn) actors.delete(id); }; },
   registerScreenshot: (id, fn) => { screenshotters.set(id, fn); return () => { if (screenshotters.get(id) === fn) screenshotters.delete(id); }; },
   typePath: (p) => typePath(p),
   openFile: (p, line) => term.openFileHook?.(p, line),
@@ -354,6 +364,7 @@ function connectEvents() {
     wm.widgetChanged(d);
   });
   es.addEventListener('screenshot', (e) => answerScreenshot(JSON.parse(e.data)));
+  es.addEventListener('widget-action', (e) => answerAction(JSON.parse(e.data)));
   es.addEventListener('ask', (e) => { pendingAsks.push(JSON.parse(e.data)); if (pendingAsks.length === 1) showAsk(); });
   es.addEventListener('ask-done', (e) => dropAsk(JSON.parse(e.data).id));
   es.addEventListener('copy', (e) => { const d = JSON.parse(e.data); clipboardIn(d.text, d.label); });

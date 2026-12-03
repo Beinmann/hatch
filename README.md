@@ -151,6 +151,8 @@ Going back: the project `.hatch` is as it was. Stop the per-user instance and st
 - **Search and review.** `hatch grep PATTERN [DIR]` and `hatch diff [git args]` open output windows: results are `path:line` links that open the editor on that line, diffs are coloured. `hatch diff-files A B` compares two files that are not in a git repo (a unified `diff -u`, coloured, in the same kind of window). `hatch runs` lists the runs this server has started (they are kept in memory, so a restart forgets them) with their state and exit code; `hatch runs --open ID` shows one run's output again in a window.
 - **man, tail, log, curl.** `hatch man PAGE`, `hatch tail FILE`, `hatch log [git args]` and `hatch curl [curl args] URL` open output windows (tail follows until you press Stop).
 - **Terminal windows.** `hatch term build --cmd "npm run watch"` opens another terminal in a floating window, on its own tmux session named after the main session plus `-build`. Closing the window leaves the session running (`DELETE /api/pterm/build` ends it, or kill that session with tmux).
+- **Minimize one window.** `hatch window minimize NAME` and `hatch window restore NAME` minimize or bring back a single window (NAME is the window id from `hatch panels`, the widget name or a unique title). Nothing else is moved or focused. `hatch folder hide|show` does the same for a whole folder.
+- **Widget actions.** `hatch widget action NAME ACTION [JSON]` tells an open widget to do something and prints what the widget answered, so a script or an AI can drive a widget without clicking. The widget registers handlers with the SDK: `hatch.onAction('play', (payload) => result)`; the return value (or a promise) is the answer, and `{ ok: false, error }` makes the CLI exit 1. The request goes through the server to one open full-access Hatch browser tab showing that window's workspace and into the widget's iframe, so the command fails with a clear message when no tab is open, the widget has no handler for the action, or it does not answer in a few seconds. Browsers only allow audio after a click on the page: the Noise widget (`play [{"type":"brown","volume":40}]`, `pause`, `type TYPE`, `volume 0-100`, `status`) answers `{ ok: false, blocked: true }` and shows "click Play once" when audio is refused, so an AI should report that instead of claiming it plays.
 - **Window transparency.** Windows are opaque by default (0), independent of the terminal transparency (`hatch set transparency N`, default 30), unless you set one with leader `o`. `hatch set window-transparency N|default|follow` (or the palette entry "Windows: set default transparency...") changes the default of every window without its own setting: a number 0-100, `default` (back to 0), or `follow` (windows follow the terminal transparency, as older versions did). Upgrading: a state without the `windows` field now gets opaque windows; run `hatch set window-transparency follow` for the old look. `hatch windows transparency N` (or "Windows: set transparency of all open windows..." in the palette) sets every window that is open right now at once. See `docs/CUSTOMIZE.md`.
 - **Background image.** `hatch set background IMAGE` stores the image in the state dir and shows it behind the page (see `docs/CUSTOMIZE.md`).
 - **Customising.** `.hatch/custom.css` and `.hatch/custom.js` are loaded when present; `window.hatchUI` lets `custom.js` add palette commands and react to events (`docs/CUSTOMIZE.md`).
@@ -228,6 +230,8 @@ For agents, run `hatch agent init` once in your project. This adds a managed Hat
 ```
 hatch progress set FILE|-          hatch progress step "TITLE|ID" todo|running|done|blocked|skipped
 hatch progress show | steps set FILE|-
+hatch window minimize NAME | window restore NAME   (one window; NAME = id, widget name or unique title)
+hatch widget action NAME ACTION [JSON]   (tell an open widget to do something, see Widget actions)
 hatch widget new NAME [--from cpu|graph|clock|git|top|sysinfo|log-tail|matrix|analog-clock|ascii-donut|quote] | add NAME [DIR|FILE] | open | close | rm | reload | list
 hatch files [DIR] | edit FILE | image PATH | open URL | note "markdown" | panels | close ID | notify "text" [--level info|warn|done]
 hatch cmd add NAME TEXT | cmd list | cmd rm NAME   (saved commands for the palette)
@@ -265,7 +269,7 @@ A widget is `widgets/NAME/index.html` plus an optional `widget.json`, shown in a
 Protocol. Page to widget: `{type:'init', name, theme:{bg,fg,accent,mono}, sources:[names]}` once loaded, then
 `{type:'data', source, value, ts}` per sample. Widget to page: `{type:'subscribe'|'unsubscribe', source}`,
 `{type:'call', id, source, arg?}` (answered by `{type:'result', id, value|error}`), `{type:'resize', w, h}`, `{type:'log', text}`.
-SDK: `hatch.on(source, fn)`, `hatch.off`, `hatch.call(source, arg?)` (a promise, see below), `hatch.resize`, `hatch.log`,
+SDK: `hatch.on(source, fn)`, `hatch.off`, `hatch.call(source, arg?)` (a promise, see below), `hatch.resize`, `hatch.log`, `hatch.onAction(name, fn)` (handle `hatch widget action`),
 `hatch.theme`, `hatch.ready(fn)`.
 
 Sources (declared in `widget.json`, run on the server, shared between widgets, stopped when nobody listens):

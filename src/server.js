@@ -44,6 +44,7 @@ import { rotateTokenFile, readTokenAge } from './token.js';
 import { collectWarnings, outdatedWidgetNames } from './warnings.js';
 import { createHostSecrets, HOST_SECRET_RE } from './host-secrets.js';
 import { createScreenshots, findWidgetPanel } from './screenshots.js';
+import { createActions } from './widget-actions.js';
 import { injectBase, MAX_PAGE_BYTES } from './host-inject.js';
 
 const PUBLIC = path.resolve(fileURLToPath(new URL('../public/', import.meta.url)));
@@ -106,6 +107,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
   const presence = new Map(); // cid -> workspace shown in that tab (in memory: a restart drops it, tabs report again)
   const presenceCounts = () => { const c = {}; for (const n of presence.values()) c[n] = (c[n] || 0) + 1; return c; };
   const screenshots = createScreenshots({ emit: (e, d, pick) => bus.emit(e, d, pick) });
+  const widgetActions = createActions({ emit: (e, d, pick) => bus.emit(e, d, pick) });
   const bus = createBus((req) => ({ ...state.snapshot(), presence: presenceCounts(), info: { ...info(), viewOnly: viewOnly || levelOf(req) === 'view' }, asks: [...asks.values()].filter((a) => a.answer === null).map(({ id, question, choices, freeText }) => ({ id, question, choices, freeText })) }), { log });
   // Opt-in (--tmux-status): the running progress step is mirrored into THIS session's tmux status line ("now: build (2/4)").
   let lastStatus = null;
@@ -952,6 +954,16 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         return json(res, 200, { ...r, panel: panel.id, title: panel.title, abstract: !!b.abstract });
       }
       if ((g = /^\/api\/screenshot\/(s\w+)$/.exec(p)) && m === 'POST') { screenshots.answer(g[1], await readJson(req, 64 * 1024 * 1024)); return json(res, 200, { ok: true }); }
+      if (p === '/api/widget-action' && m === 'POST') {
+        // an action for an open widget window (play, pause, ...), delivered by one browser tab to the widget's hatch.onAction handler; see widget-actions.js
+        const b = await readJson(req);
+        if (typeof b.action !== 'string' || !/^[\w.-]{1,40}$/.test(b.action)) throw new HttpError(400, 'action must be a short name (letters, digits, - _ .)');
+        const panel = findWidgetPanel(state.listPanels(), b.name, typeof b.ws === 'string' && b.ws ? b.ws : 'main');
+        const where = panel.ws || 'main';
+        const r = await widgetActions.request({ panel: panel.id, action: b.action, payload: b.payload }, (c) => c?.full && (presence.get(c.cid) || 'main') === where);
+        return json(res, 200, { ...r, panel: panel.id, minimized: panel.minimized === true });
+      }
+      if ((g = /^\/api\/widget-action\/(a\w+)$/.exec(p)) && m === 'POST') { widgetActions.answer(g[1], await readJson(req)); return json(res, 200, { ok: true }); }
       if (p === '/api/runs' && m === 'POST') { const b = await readJson(req); return json(res, 201, runs.start(b.cmd, typeof b.cwd === 'string' && path.isAbsolute(b.cwd) ? b.cwd : undefined)); }
       if (p === '/api/runs' && m === 'GET') return json(res, 200, runs.list());
       if ((g = /^\/api\/runs\/(r\w+)(\/stream|\/output)?$/.exec(p))) {

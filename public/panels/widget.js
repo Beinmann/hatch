@@ -43,6 +43,15 @@ export default {
       post({ type: 'hatch-screenshot', rid, abstract, scale });
     });
     const unregister = ctx.registerScreenshot?.(panel.id, capture);
+    // Actions (hatch widget action): the page's hatch.onAction handler answers with { handled, result }.
+    const acts = new Map(); let actId = 1;
+    const deliver = (action, payload) => new Promise((resolve, reject) => {
+      const rid = actId++;
+      const timer = setTimeout(() => { acts.delete(rid); reject(new Error('the widget did not answer; does it load /sdk.js and call hatch.onAction?')); }, 6000);
+      acts.set(rid, (m) => { clearTimeout(timer); resolve(m.error ? { error: m.error } : { handled: m.handled === true, result: m.result }); });
+      post({ type: 'hatch-action', rid, action, payload });
+    });
+    const unregisterAction = ctx.registerAction?.(panel.id, deliver);
     const download = async (abstract) => {
       try {
         const r = await capture({ abstract });
@@ -69,6 +78,7 @@ export default {
       else if (m.type === 'ai') aiCall(m);
       else if (m.type === 'unsubscribe') { streams.get(m.source)?.(); streams.delete(m.source); }
       else if (m.type === 'hatch-screenshot-result') shots.get(m.rid)?.(m), shots.delete(m.rid);
+      else if (m.type === 'hatch-action-result') acts.get(m.rid)?.(m), acts.delete(m.rid);
       else if (m.type === 'screenshot-save') download(!!m.abstract);
       else if (m.type === 'path') { reported = m.path == null ? null : String(m.path); firePath(); }
       else if (m.type === 'log') console.log(`[widget ${name}]`, m.text);
@@ -96,7 +106,7 @@ export default {
     load();
     return {
       el: root, focus() { frame.focus(); post({ type: 'hatch-take-focus' }); }, // the page inside takes the keyboard too, not only the frame element
-      update() {}, destroy() { unregister?.(); removeEventListener('message', onMessage); closeAll(); frame.src = 'about:blank'; },
+      update() {}, destroy() { unregister?.(); unregisterAction?.(); removeEventListener('message', onMessage); closeAll(); frame.src = 'about:blank'; },
       widgetChanged(info) { if (info.name === name) { reported = null; load(); firePath(); } },
       // title-bar path button (windows.js): called with the current path or null, now and on every change
       onPath(f) { pathListeners.add(f); f(currentPath()); },

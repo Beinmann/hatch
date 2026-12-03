@@ -55,7 +55,7 @@ test('noise widget: runs a fresh command once, ignores old ones, reports blocked
   const el = () => ({ textContent: '', value: '40', children: [], dataset: {}, classList: { toggle() {} }, appendChild() {}, options: [] });
   const els = new Map(); const dom = { getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); }, createElement: el };
   let handler; const played = []; let state = 'suspended'; let calls = 0;
-  const hatch = { ready: (f) => f(), on: (s, f) => { handler = f; }, call: async () => { calls++; return { json: [] }; } };
+  const hatch = { ready: (f) => f(), onAction() {}, on: (s, f) => { handler = f; }, call: async () => { calls++; return { json: [] }; } };
   class AudioContext { get state() { return state; } resume() {} createGain() { return { gain: {}, connect() {}, disconnect() {} }; } createBuffer() { return { getChannelData: () => new Float32Array(1) }; }
     createBufferSource() { const s = { start() { played.push(1); }, stop() {}, connect() {}, disconnect() {} }; return s; } get destination() { return {}; } get sampleRate() { return 1; } }
   const ctx = vm.createContext({ hatch, document: dom, AudioContext, location: { hash: '' }, addEventListener() {}, setInterval: () => 0, clearInterval() {}, setTimeout: (f) => f(), Date, Math, Float32Array, Promise });
@@ -97,7 +97,7 @@ test('noise widget: resumes a recent heartbeat with the remaining sleep time, ig
     const el = () => ({ textContent: '', value: '40', children: [], dataset: {}, classList: { toggle() {} }, appendChild() {}, options: [{ value: '0' }, { value: '15' }] });
     const els = new Map(); const dom = { getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); }, createElement: el };
     const calls = []; let played = 0;
-    const hatch = { ready() {}, on() {}, call: async (s, a) => { calls.push([s, a]); return { json: s === 'last' ? last : [] }; } };
+    const hatch = { ready() {}, on() {}, onAction() {}, call: async (s, a) => { calls.push([s, a]); return { json: s === 'last' ? last : [] }; } };
     class AudioContext { get state() { return audio; } resume() {} createGain() { return { gain: {}, connect() {}, disconnect() {} }; } createBuffer() { return { getChannelData: () => new Float32Array(1) }; }
       createBufferSource() { return { start() { played++; }, stop() {}, connect() {}, disconnect() {} }; } get destination() { return {}; } get sampleRate() { return 1; } }
     const timers = [];
@@ -117,4 +117,78 @@ test('noise widget: resumes a recent heartbeat with the remaining sleep time, ig
   t = await run({}); assert.equal(t.played(), 0); assert.ok(!t.calls.some(([s]) => s === 'beat' || s === 'idle'), 'idle page sends nothing');
   t = await run({ c: 'pink', e: 0, age: 20 }, 'suspended');
   assert.equal(vm.runInContext('playing()', t.c), false); assert.match(t.els.get('sub').textContent, /click Play/);
+});
+
+test('noise widget: actions play, pause, type, volume and status answer with the real state, and blocked audio is reported', async () => {
+  const script = [...fs.readFileSync(NOISE, 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].pop()[1];
+  const el = () => ({ textContent: '', value: '40', children: [], dataset: {}, classList: { toggle() {} }, appendChild() {}, options: [{ value: '0' }, { value: '15' }] });
+  const els = new Map(); const dom = { getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); }, createElement: el };
+  const acts = {}; let state = 'suspended'; const node = () => ({ gain: { value: 1 }, frequency: { value: 0 }, Q: {}, connect() {}, disconnect() {}, start() {}, stop() {} });
+  const hatch = { ready() {}, on() {}, onAction: (n, f) => { acts[n] = f; }, call: async () => ({ json: [] }) };
+  class AudioContext { get state() { return state; } resume() {} createGain() { return node(); } createBiquadFilter() { return node(); } createOscillator() { return node(); }
+    createBuffer() { return { getChannelData: () => new Float32Array(1) }; } createBufferSource() { return node(); } get destination() { return {}; } get sampleRate() { return 1; } }
+  vm.runInContext(script, vm.createContext({ hatch, document: dom, AudioContext, location: { hash: '' }, addEventListener() {}, setInterval: () => 0, clearInterval() {}, setTimeout: (f) => f(), Date, Math, Float32Array, Promise }));
+  for (const n of ['play', 'pause', 'type', 'volume', 'status']) assert.equal(typeof acts[n], 'function', `registers ${n}`);
+  let r = await acts.play({ type: 'pink', volume: 25 });
+  assert.equal(r.ok, false); assert.equal(r.blocked, true); assert.equal(r.playing, false, 'blocked audio is not reported as playing'); assert.equal(r.type, 'pink'); assert.equal(r.volume, 25);
+  assert.match(els.get('sub').textContent, /click Play/, 'the widget shows a visible hint');
+  state = 'running'; r = await acts.play({ type: 'brown' });
+  assert.deepEqual([r.ok, r.playing, r.type], [true, true, 'brown']);
+  r = await acts.type('rain'); assert.deepEqual([r.playing, r.type], [true, 'rain']);
+  r = await acts.volume(70); assert.equal(r.volume, 70);
+  await assert.rejects(async () => acts.volume(101), /0 to 100/); await assert.rejects(async () => acts.type('loud'), /type must be/);
+  r = await acts.pause(); assert.equal(r.playing, false); assert.equal((await acts.status()).type, 'rain');
+});
+
+test('hatch widget action: usage, no tab, no handler, and a relay to a fake tab that answers', async () => {
+  const h = await startHatch();
+  try {
+    let r = await ui(['widget', 'action', 'noise'], h.stateDir); assert.equal(r.status, 1); assert.match(r.stderr, /usage: widget action/);
+    r = await ui(['widget', 'action', 'noise', 'play', '{bad'], h.stateDir); assert.equal(r.status, 1); assert.match(r.stderr, /not valid JSON/);
+    r = await ui(['widget', 'action', 'noise', 'play'], h.stateDir); assert.equal(r.status, 1); assert.match(r.stderr, /no open widget/);
+    await ui(['widget', 'open', 'noise', '--no-focus'], h.stateDir);
+    r = await ui(['widget', 'action', 'noise', 'play'], h.stateDir); assert.equal(r.status, 1); assert.match(r.stderr, /no Hatch browser tab/);
+    const ctl = new AbortController(); const got = []; let reply = { handled: true, result: { ok: true, playing: true } };
+    const res = await fetch(`${h.base}/api/events?cid=fake`, { headers: { 'x-token': h.hatch.token }, signal: ctl.signal });
+    (async () => {
+      let buf = ''; const dec = new TextDecoder();
+      try {
+        for await (const chunk of res.body) {
+          buf += dec.decode(chunk, { stream: true }); let i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const block = buf.slice(0, i); buf = buf.slice(i + 2);
+            if (!/^event: widget-action$/m.test(block)) continue;
+            const d = JSON.parse(/^data: (.*)$/m.exec(block)[1]); got.push(d);
+            await h.call('POST', `/api/widget-action/${d.id}`, reply);
+          }
+        }
+      } catch { /* aborted */ }
+    })();
+    try {
+      r = await ui(['widget', 'action', 'noise', 'play', '{"type":"brown"}'], h.stateDir);
+      assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /"playing":true/);
+      assert.deepEqual([got[0].action, got[0].payload], ['play', { type: 'brown' }]);
+      reply = { handled: true, result: { ok: false, blocked: true } };
+      r = await ui(['widget', 'action', 'noise', 'play'], h.stateDir); assert.equal(r.status, 1, 'a reported failure is exit 1'); assert.match(r.stdout, /blocked/);
+      reply = { handled: false };
+      r = await ui(['widget', 'action', 'noise', 'dance'], h.stateDir); assert.equal(r.status, 1); assert.match(r.stderr, /no handler for "dance"/);
+    } finally { ctl.abort(); }
+    assert.equal((await h.call('POST', '/api/widget-action/adeadbeef', {})).status, 404);
+    assert.equal((await h.call('POST', '/api/widget-action', { name: 'noise', action: 'bad action' })).status, 400);
+  } finally { await h.close(); }
+});
+
+test('hatch window minimize/restore: one window, by widget name; usage and unknown names are errors', async () => {
+  const h = await startHatch();
+  try {
+    let r = await ui(['window', 'minimize'], h.stateDir); assert.equal(r.status, 1); assert.match(r.stderr, /usage: window minimize/);
+    r = await ui(['window', 'minimize', 'noise'], h.stateDir); assert.equal(r.status, 1); assert.match(r.stderr, /no window "noise"/);
+    await ui(['widget', 'open', 'noise'], h.stateDir); await ui(['widget', 'open', 'clock'], h.stateDir);
+    r = await ui(['window', 'minimize', 'noise'], h.stateDir); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /minimized/);
+    let w = await wins(h); assert.equal(w[0].minimized, true);
+    const clock = (await h.call('GET', '/api/panels')).data.find((p) => p.props?.name === 'clock'); assert.ok(!clock.minimized, 'other windows are untouched');
+    r = await ui(['window', 'minimize', 'noise'], h.stateDir); assert.match(r.stdout, /already minimized/);
+    r = await ui(['window', 'restore', 'Noise'], h.stateDir); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /restored/);
+    assert.ok(!(await wins(h))[0].minimized);
+  } finally { await h.close(); }
 });
