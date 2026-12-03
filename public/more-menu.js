@@ -5,7 +5,7 @@
 // The Progress entry is hidden unless `progress` is true (app.js PROGRESS_UI).
 export function moreMenuItems({ workspaces = 1, viewOnly = false, shortcuts = {}, progress = false } = {}) {
   const items = [];
-  if (!viewOnly) items.push({ id: 'palbtn', label: 'Commands', hint: shortcuts.palette || 'Ctrl+Shift+P', action: 'palette' });
+  if (!viewOnly) items.push({ id: 'palbtn', label: 'Commands', hint: shortcuts.palette || 'Ctrl+Alt+P', action: 'palette' });
   if (progress) items.push({ id: 'progressbtn', label: 'Progress', hint: shortcuts.progress || 'Ctrl+Shift+G', action: 'progress' });
   items.push({ id: 'setbtn', label: 'Settings', hint: '', action: 'settings' });
   if (!viewOnly) {

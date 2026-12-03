@@ -17,7 +17,7 @@ export default {
         host, api: ctx.api, toast: ctx.toast, onOpenFile: ctx.openFile, base: `/api/pterm/${panel.props.name}`, initialCmd: panel.props.cmd || null,
         onEnded: panel.props.cmd && !isViewOnly() ? () => { gone = true; ctx.api('DELETE', `/api/pterm/${panel.props.name}`).catch(() => {}); ctx.api('DELETE', `/api/panels/${panel.id}`).catch(() => {}); } : null,
         onStatus: (s) => { note.hidden = s === 'connected'; note.textContent = s === 'connected' ? '' : s === 'queued' ? `terminal ${panel.props.name}: waiting for a free connection (too many live windows; close one)` : `terminal ${panel.props.name}: ${s}`; },
-        reconnectUi: () => {}, shortcuts: (e) => e.ctrlKey && e.shiftKey && (e.code === 'KeyG' || e.code === 'KeyP'),
+        reconnectUi: () => {}, shortcuts: (e) => (e.ctrlKey && e.shiftKey && e.code === 'KeyG') || (e.ctrlKey && e.altKey && !e.shiftKey && e.code === 'KeyP'),
       });
       t.connect();
       if (wantFocus) t.focus();

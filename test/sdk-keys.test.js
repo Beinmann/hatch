@@ -20,7 +20,7 @@ const LEADER = { ctrl: true, alt: false, shift: false, meta: false, code: 'Space
 test('SDK forwards Ctrl+Shift+G and the leader chord, but not the removed Ctrl+Shift chords', () => {
   const s = sandbox(); s.message({ type: 'init', leader: LEADER });
   assert.ok(s.key({ code: 'KeyG', key: 'G', ctrlKey: true, shiftKey: true }));
-  assert.ok(s.key({ code: 'KeyP', key: 'P', ctrlKey: true, shiftKey: true }));
+  assert.ok(s.key({ code: 'KeyP', key: 'p', ctrlKey: true, altKey: true }));
   assert.ok(s.key({ code: 'Space', key: ' ', ctrlKey: true }));
   s.message({ type: 'hatch-leader', armed: false }); // the host disarmed it
   assert.ok(!s.key({ code: 'KeyP', key: 'p', ctrlKey: true }), 'plain Ctrl+P stays with the widget/terminal');
