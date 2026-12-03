@@ -23,9 +23,9 @@ export function parseChord(text) {
 export const isEnter = (e) => e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
 export const chordMatches = (c, e) => !!c && e.code === c.code && !!e.ctrlKey === c.ctrl && !!e.altKey === c.alt && !!e.shiftKey === c.shift && !!e.metaKey === c.meta;
 
-// Palette shortcut: Ctrl+P works in Firefox and Chrome (preventDefault stops the print dialog). Ctrl+Shift+P is kept for
-// Chrome but Firefox reserves it for a private window, so it is only a secondary route.
-export const isPaletteKey = (e) => e.code === 'KeyP' && !!e.ctrlKey && !e.altKey && !e.metaKey;
+// Palette shortcut: Ctrl+Shift+P. Plain Ctrl+P is not taken, so the terminal gets it (readline history up). Firefox
+// reserves Ctrl+Shift+P for a private window; there the leader key then p opens the palette.
+export const isPaletteKey = (e) => e.code === 'KeyP' && !!e.ctrlKey && !!e.shiftKey && !e.altKey && !e.metaKey;
 
 /** Ctrl+G returns focus to the terminal from anywhere (Firefox keeps Ctrl+` for itself; Ctrl+Space alone is the leader).
  *  The older Ctrl+Shift+Space still works as an alias. Ctrl+Shift+G (progress strip) is a different chord. */

@@ -86,6 +86,38 @@ export function normalizeBoardSuggestion(action, parsed, ids) {
   return { action, cards, arrows, dropped };
 }
 
+// ---- git history annotations: the model marks notable commits (milestones, releases, refactors ...) from subject lines ----
+export const HISTORY_KINDS = ['milestone', 'release', 'feature', 'refactor', 'fix', 'breaking', 'docs', 'infra', 'other'];
+const HISTORY_MAX_COMMITS = 150;
+const HEX_RE = /^[0-9a-f]{7,40}$/;
+
+/** Validates the widget's list of new commits: [{h, s, a?, d?, r?, p?}] (hash, subject, author, date, refs, parent count) or throws AiError(400). */
+export function checkHistoryRequest(b) {
+  const list = Array.isArray(b?.commits) ? b.commits : [];
+  if (!list.length) throw new AiError('Nothing to annotate: send "commits": [{h, s, a, d, r, p}].');
+  if (list.length > HISTORY_MAX_COMMITS) throw new AiError(`Too many commits at once (${list.length}); send at most ${HISTORY_MAX_COMMITS}.`);
+  const commits = list.map((c) => {
+    if (typeof c?.h !== 'string' || !HEX_RE.test(c.h)) throw new AiError('Every commit needs "h", a hex hash.');
+    const t = (v, n) => (typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, n) : '');
+    return { h: c.h, s: t(c.s, 200), a: t(c.a, 60), d: t(c.d, 20), r: t(c.r, 120), p: Number.isFinite(c.p) ? Math.max(0, Math.min(9, Math.floor(c.p))) : 1 };
+  });
+  return commits;
+}
+
+/** Keeps only events for commits that were sent, with a known kind and trimmed text; one event per commit. */
+export function normalizeHistoryEvents(parsed, sent) {
+  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.events) ? parsed.events : [];
+  const ok = new Set(sent); const seen = new Set(); const events = [];
+  for (const e of list) {
+    const h = typeof e?.h === 'string' ? sent.find((x) => x === e.h || (e.h.length >= 7 && x.startsWith(e.h))) : null;
+    if (!h || !ok.has(h) || seen.has(h)) continue;
+    const title = String(e.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 70); if (!title) continue;
+    seen.add(h);
+    events.push({ h, kind: HISTORY_KINDS.includes(e.kind) ? e.kind : 'other', title, note: String(e.note ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) });
+  }
+  return events;
+}
+
 export function createAi({ configFile, cwd, limits, run = runClaude }) {
   /** Shared checks before any call: the off switch and the limits gate. Returns the settings. */
   async function ready() {
@@ -140,5 +172,22 @@ export function createAi({ configFile, cwd, limits, run = runClaude }) {
     return normalizeBoardSuggestion(req.action, parsed, req.cards.map((c) => c.id));
   }
 
-  return { ready, ask, commitMessage, board };
+  /** Marks the notable commits of a list (subjects, authors, dates, refs only; no diffs). Returns { events, examined }. */
+  async function history(body) {
+    const s = await ready();
+    const commits = checkHistoryRequest(body);
+    const lines = commits.map((c) => `${c.h.slice(0, 10)} | ${c.d} | ${c.a} | ${c.p > 1 ? 'merge | ' : ''}${c.r ? `[${c.r}] | ` : ''}${c.s}`);
+    const prompt = [
+      'You read a git history (oldest first) and mark the events a maintainer would want to see on a timeline: milestones, releases (tags, version bumps), big features, refactors, breaking changes, infrastructure moves.',
+      `Pick only the notable commits, usually under a third of them; routine fixes and tweaks are left out. kind is one of: ${HISTORY_KINDS.join(', ')}.`,
+      'Reply with JSON only: {"events":[{"h":"<the 10-character hash as given>","kind":"...","title":"at most 6 words","note":"one sentence, at most 25 words, why it matters"}]}.',
+      'Use only what the lines say. Leave out private information such as secrets, hostnames, usernames, emails and absolute home paths.',
+      '', 'Commits (hash | date | author | subject):', ...lines,
+    ].join('\n');
+    const parsed = extractJson(await ask(prompt, s));
+    if (parsed === undefined) throw new AiError('The model did not return JSON. Try again.', 502);
+    return { events: normalizeHistoryEvents(parsed, commits.map((c) => c.h)), examined: commits.length };
+  }
+
+  return { ready, ask, commitMessage, board, history };
 }

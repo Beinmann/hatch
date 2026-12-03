@@ -87,7 +87,7 @@
     // Bare Ctrl is only reported (the widget still sees it); Ctrl+digit is taken like the other reserved chords.
     if (numberKeys && bareCtrl(e)) { ctrlDown = true; post(fields(e)); return; }
     const digit = numberKeys && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && /^Digit[0-9]$/.test(e.code || '');
-    const fold = (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyG') || (e.code === 'KeyP' && e.ctrlKey && !e.altKey && !e.metaKey)
+    const fold = (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyG') || (e.code === 'KeyP' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey)
       || (e.code === 'Space' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) || (e.code === 'KeyG' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) || (e.code === 'KeyB' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !editable(e.target));
     if (!fold && !digit && !armed && !isLeader(e)) return;
     e.preventDefault(); e.stopPropagation();

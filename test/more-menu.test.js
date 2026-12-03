@@ -17,7 +17,7 @@ test('view-only mirrors drop the commands and workspace entries', () => {
 test('entries keep the old button ids and show the shortcut hints', () => {
   const [pal, prog, set] = moreMenuItems({ progress: true });
   assert.deepEqual([pal.id, prog.id, set.id], ['palbtn', 'progressbtn', 'setbtn']);
-  assert.equal(pal.hint, 'Ctrl+P'); assert.equal(prog.hint, 'Ctrl+Shift+G');
+  assert.equal(pal.hint, 'Ctrl+Shift+P'); assert.equal(prog.hint, 'Ctrl+Shift+G');
 });
 test('workspace chips only with two or more workspaces', () => {
   assert.equal(showWorkspaceChips(1), false); assert.equal(showWorkspaceChips(2), true);

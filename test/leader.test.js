@@ -64,12 +64,12 @@ test('leader Return focuses the terminal like t, also for a key remapped to Retu
   assert.equal(leaderAction({ code: 'Enter', key: 'Enter', ctrlKey: true }), null);
 });
 
-test('isPaletteKey accepts Ctrl+P and Ctrl+Shift+P only', () => {
-  assert.ok(isPaletteKey({ code: 'KeyP', ctrlKey: true }));
+test('isPaletteKey accepts Ctrl+Shift+P only', () => {
+  assert.ok(!isPaletteKey({ code: 'KeyP', ctrlKey: true }), 'plain Ctrl+P goes to the terminal');
   assert.ok(isPaletteKey({ code: 'KeyP', ctrlKey: true, shiftKey: true }));
   assert.ok(!isPaletteKey({ code: 'KeyP' }), 'plain p is typing');
-  assert.ok(!isPaletteKey({ code: 'KeyP', ctrlKey: true, altKey: true }));
-  assert.ok(!isPaletteKey({ code: 'KeyP', metaKey: true }));
+  assert.ok(!isPaletteKey({ code: 'KeyP', ctrlKey: true, shiftKey: true, altKey: true }));
+  assert.ok(!isPaletteKey({ code: 'KeyP', metaKey: true, shiftKey: true }));
   assert.ok(!isPaletteKey({ code: 'KeyO', ctrlKey: true }));
 });
 
