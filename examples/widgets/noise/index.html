@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<!-- Noise: brown, pink, white, deep (low-passed brown) or rain (filtered pink with a slow swell) generated with Web Audio (no network, no libraries). Play starts it (browsers need a
+<!-- Noise: brown (low-passed at 400 Hz with a slow level drift), pink, white, deep (low-passed brown) or rain (filtered pink with a slow swell) generated with Web Audio (no network, no libraries). Play starts it (browsers need a
      click to allow audio); the type and the volume can be changed while it plays. Type, volume and the sleep timer setting are saved as a file name (exec sources, like the timer widget).
      While playing it also touches a "playing" file every 30 s (type + sleep timer end). A page that loads while that file is younger than RESUME_S picks the noise up again, so a reload or
      a server restart does not silence it, while a reboot or a long suspend (stale file) does not start it. Every stop deletes the file. -->
@@ -119,7 +119,15 @@
     const trim = c.createGain(); trim.gain.value = TRIM[kind]; extras.push(trim);
     let head = trim, tail = trim;
     const add = (n) => { tail.connect(n); tail = n; extras.push(n); };
-    if (kind === 'deep') {
+    if (kind === 'brown') {
+      // softer and deeper as a background: roll off above about 400 Hz, and let the level drift slowly (about 0.05 Hz, gain 0.9 +- 0.1,
+      // so it is never louder than the plain buffer was) so it does not sound like a flat hiss
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400; lp.Q.value = 0.7; add(lp);
+      const drift = c.createGain(); drift.gain.value = 0.9; add(drift);
+      const lfo = c.createOscillator(), depth = c.createGain();
+      lfo.frequency.value = 0.05; depth.gain.value = 0.1; lfo.connect(depth); depth.connect(drift.gain); lfo.start();
+      extras.push(lfo, depth);
+    } else if (kind === 'deep') {
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 350; lp.Q.value = 0.7; add(lp);
     } else if (kind === 'rain') {
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500; add(hp);

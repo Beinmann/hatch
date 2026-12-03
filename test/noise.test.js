@@ -56,7 +56,7 @@ test('noise widget: runs a fresh command once, ignores old ones, reports blocked
   const els = new Map(); const dom = { getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); }, createElement: el };
   let handler; const played = []; let state = 'suspended'; let calls = 0;
   const hatch = { ready: (f) => f(), onAction() {}, on: (s, f) => { handler = f; }, call: async () => { calls++; return { json: [] }; } };
-  class AudioContext { get state() { return state; } resume() {} createGain() { return { gain: {}, connect() {}, disconnect() {} }; } createBuffer() { return { getChannelData: () => new Float32Array(1) }; }
+  class AudioContext { get state() { return state; } resume() {} createGain() { return { gain: {}, connect() {}, disconnect() {} }; } createBiquadFilter() { return { frequency: {}, Q: {}, connect() {}, disconnect() {} }; } createOscillator() { return { frequency: {}, connect() {}, disconnect() {}, start() {}, stop() {} }; } createBuffer() { return { getChannelData: () => new Float32Array(1) }; }
     createBufferSource() { const s = { start() { played.push(1); }, stop() {}, connect() {}, disconnect() {} }; return s; } get destination() { return {}; } get sampleRate() { return 1; } }
   const ctx = vm.createContext({ hatch, document: dom, AudioContext, location: { hash: '' }, addEventListener() {}, setInterval: () => 0, clearInterval() {}, setTimeout: (f) => f(), Date, Math, Float32Array, Promise });
   vm.runInContext(script, ctx);
@@ -98,7 +98,7 @@ test('noise widget: resumes a recent heartbeat with the remaining sleep time, ig
     const els = new Map(); const dom = { getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); }, createElement: el };
     const calls = []; let played = 0;
     const hatch = { ready() {}, on() {}, onAction() {}, call: async (s, a) => { calls.push([s, a]); return { json: s === 'last' ? last : [] }; } };
-    class AudioContext { get state() { return audio; } resume() {} createGain() { return { gain: {}, connect() {}, disconnect() {} }; } createBuffer() { return { getChannelData: () => new Float32Array(1) }; }
+    class AudioContext { get state() { return audio; } resume() {} createGain() { return { gain: {}, connect() {}, disconnect() {} }; } createBiquadFilter() { return { frequency: {}, Q: {}, connect() {}, disconnect() {} }; } createOscillator() { return { frequency: {}, connect() {}, disconnect() {}, start() {}, stop() {} }; } createBuffer() { return { getChannelData: () => new Float32Array(1) }; }
       createBufferSource() { return { start() { played++; }, stop() {}, connect() {}, disconnect() {} }; } get destination() { return {}; } get sampleRate() { return 1; } }
     const timers = [];
     const c = vm.createContext({ hatch, document: dom, AudioContext, location: { hash: '' }, addEventListener() {}, setInterval: (f, ms) => timers.push([f, ms]), clearInterval() {}, setTimeout: (f) => f(), Date, Math, Float32Array, Promise });
@@ -191,4 +191,21 @@ test('hatch window minimize/restore: one window, by widget name; usage and unkno
     r = await ui(['window', 'restore', 'Noise'], h.stateDir); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /restored/);
     assert.ok(!(await wins(h))[0].minimized);
   } finally { await h.close(); }
+});
+
+test('noise widget: brown is low-passed near 400 Hz with a slow drift that never exceeds the old level; other types keep their chains', () => {
+  const script = [...fs.readFileSync(NOISE, 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].pop()[1];
+  const made = []; const node = (k) => { const n = { k, gain: { value: 1 }, frequency: { value: 0 }, Q: {}, connect() {}, disconnect() {}, start() {}, stop() {} }; made.push(n); return n; };
+  const el = () => ({ textContent: '', value: '40', children: [], dataset: {}, classList: { toggle() {} }, appendChild() {}, options: [] });
+  const els = new Map(); const dom = { getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); }, createElement: el };
+  class AudioContext { get state() { return 'running'; } resume() {} createGain() { return node('gain'); } createBiquadFilter() { return node('filter'); } createOscillator() { return node('osc'); }
+    createBuffer() { return { getChannelData: () => new Float32Array(1) }; } createBufferSource() { return node('src'); } get destination() { return {}; } get sampleRate() { return 1; } }
+  const c = vm.createContext({ hatch: { ready() {}, on() {}, onAction() {}, call: async () => ({ json: [] }) }, document: dom, AudioContext, location: { hash: '' }, addEventListener() {}, setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, Date, Math, Float32Array, Promise });
+  vm.runInContext(script, c);
+  const build = (t) => { made.length = 0; vm.runInContext(`type = '${t}'; play()`, c); return [...made]; };
+  let n = build('brown'); const lp = n.find((x) => x.k === 'filter'); assert.equal(lp.frequency.value, 400);
+  const osc = n.find((x) => x.k === 'osc'); assert.ok(osc.frequency.value <= 0.1, 'slow');
+  const drift = n.filter((x) => x.k === 'gain').find((g) => g.gain.value === 0.9); assert.ok(drift, 'drift centre 0.9'); assert.ok(0.9 + n.find((x) => x.k === 'gain' && x.gain.value === 0.1).gain.value <= 1, 'peak is not above the old level');
+  n = build('deep'); assert.equal(n.filter((x) => x.k === 'filter')[0].frequency.value, 350); assert.equal(n.filter((x) => x.k === 'osc').length, 0);
+  n = build('pink'); assert.equal(n.filter((x) => x.k === 'filter').length, 0, 'pink is unchanged');
 });
