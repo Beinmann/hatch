@@ -68,8 +68,9 @@ export const staleMessage = (name) => `The shipped ${name} widget changed since 
 // the shipped one, with the folder pinned again.
 const GIT = 'git';
 const FILES = 'files';
+const GIT_HISTORY = 'git-history';
 /** Per example: the title a copy gets when it has none. */
-const PROJECT_KINDS = { [GIT]: (dir) => `Git: ${path.basename(dir)}`, [FILES]: (dir) => `Files: ${path.basename(dir) || dir}` };
+const PROJECT_KINDS = { [GIT]: (dir) => `Git: ${path.basename(dir)}`, [FILES]: (dir) => `Files: ${path.basename(dir) || dir}`, [GIT_HISTORY]: (dir) => `Git history: ${path.basename(dir)}` };
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 /** widget.json for a per-project widget of the folder `dir`: the shipped one with {{cwd}} pinned (shell-quoted) to it. */
 export function projectMeta(shippedMeta, dir, title, from) {

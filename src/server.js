@@ -330,7 +330,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
   const DESKTOP = [['graph', 20, 20, 440, 210], ['sysinfo', 480, 20, 300, 210], ['clock', 800, 20, 300, 190], ['top', 20, 250, 520, 270], ['git', 560, 250, 500, 270], ['log-tail', 20, 540, 520, 200]];
   const exampleList = () => fs.readdirSync(EXAMPLES, { withFileTypes: true }).filter((e) => e.isDirectory() && NAME_RE.test(e.name)).map((e) => {
     let title = e.name; try { title = JSON.parse(fs.readFileSync(path.join(EXAMPLES, e.name, 'widget.json'), 'utf8')).title || e.name; } catch { /* keep the name */ }
-    const stale = (fs.existsSync(path.join(l.widgets, e.name)) && widgetStatus(stateDir, e.name) === 'stale') || ((e.name === 'git' || e.name === 'files') && staleProjectCopies(stateDir, e.name).length > 0);
+    const stale = (fs.existsSync(path.join(l.widgets, e.name)) && widgetStatus(stateDir, e.name) === 'stale') || ((e.name === 'git' || e.name === 'git-history' || e.name === 'files') && staleProjectCopies(stateDir, e.name).length > 0);
     return { name: e.name, title, ...(stale && { stale: true, hint: staleMessage(e.name) }) };
   }).concat([{ name: 'trash', title: 'Trash', open: state.listPanels().some((q) => q.type === 'trash') }]) // built in: a panel type, not a folder in examples/
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -347,26 +347,26 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
    *  is its own directory). One window per directory per workspace: asking again brings the existing one back and focuses it
    *  (the result carries `existing: true`). Each window has its own widget copy `git-<folder>` with its source pinned to
    *  that directory (shell-quoted); a copy that is taken by another directory or workspace gets a short hash suffix. */
-  function openGitFor(options) {
+  function openGitFor(options, example = 'git') {   // example: 'git' or 'git-history' (same per-folder copies, other widget)
     const dir = options.dir;
     if (typeof dir !== 'string' || !path.isAbsolute(dir) || dir.includes('\0')) throw new HttpError(400, 'dir must be an absolute path');
     let real; try { real = fs.realpathSync(dir); if (!fs.statSync(real).isDirectory()) throw new Error('not a directory'); } catch { throw new HttpError(400, `not a directory: ${dir}`); }
     if (options.label !== undefined && (typeof options.label !== 'string' || !options.label.trim() || options.label.length > 200)) throw new HttpError(400, 'name must be non-empty text of at most 200 characters');
     const ws = options.ws || 'main';
     const dirOf = (n) => { try { return JSON.parse(fs.readFileSync(path.join(l.widgets, n, 'widget.json'), 'utf8')).dir; } catch { return undefined; } };
-    const same = state.listPanels().find((q) => q.type === 'widget' && (q.ws || 'main') === ws && dirOf(q.props?.name) === real && state.widgetMeta(q.props?.name)?.from === 'git');
+    const same = state.listPanels().find((q) => q.type === 'widget' && (q.ws || 'main') === ws && dirOf(q.props?.name) === real && state.widgetMeta(q.props?.name)?.from === example);
     if (same) return { ...state.createPanel({ type: 'widget', props: { name: same.props.name }, ws, ...(options.autoFocus !== undefined && { autoFocus: options.autoFocus }) }), existing: true };
     const slug = (path.basename(real).replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'root').slice(0, 40);
     const hash = (extra = '') => crypto.createHash('sha1').update(real + extra).digest('hex').slice(0, 6);
     // first free copy: one for this directory with no window anywhere (reusable), or a new one
     const free = (n) => !fs.existsSync(path.join(l.widgets, n)) || (dirOf(n) === real && !state.listPanels().some((q) => q.props?.name === n));
-    const base = `git-${slug}`; let name = [base, `${base}-${hash()}`, `${base}-${hash(ws)}`].find(free);
+    const base = `${example}-${slug}`; let name = [base, `${base}-${hash()}`, `${base}-${hash(ws)}`].find(free);
     for (let i = 2; !name; i++) { const c = `${base}-${hash(`${ws}#${i}`)}`; if (free(c)) name = c; }
     const target = path.join(l.widgets, name);
-    const title = options.label?.trim() || `Git: ${path.basename(real) || real}`;
-    if (!fs.existsSync(target)) fs.cpSync(path.join(EXAMPLES, 'git'), target, { recursive: true });
+    const title = options.label?.trim() || `${example === 'git' ? 'Git' : 'Git history'}: ${path.basename(real) || real}`;
+    if (!fs.existsSync(target)) fs.cpSync(path.join(EXAMPLES, example), target, { recursive: true });
     const metaFile = path.join(target, 'widget.json');
-    atomicWrite(metaFile, `${JSON.stringify(projectMeta(JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'git', 'widget.json'), 'utf8')), real, title, 'git'), null, 2)}\n`);
+    atomicWrite(metaFile, `${JSON.stringify(projectMeta(JSON.parse(fs.readFileSync(path.join(EXAMPLES, example, 'widget.json'), 'utf8')), real, title, example), null, 2)}\n`);
     const windowOptions = { title };
     for (const key of ['w', 'h', 'autoFocus', 'maximized', 'ws', 'placement']) if (options?.[key] !== undefined) windowOptions[key] = options[key];
     state.rescan(); return state.createPanel({ type: 'widget', props: { name }, ...windowOptions });
@@ -408,7 +408,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
   function openExample(name, options = {}) {
     if (!exampleList().some((e) => e.name === name)) throw new HttpError(404, `no example widget ${name}`);
     if (name === 'top') return openTop(options);
-    if (name === 'git' && options?.dir !== undefined) return openGitFor(options);
+    if ((name === 'git' || name === 'git-history') && options?.dir !== undefined) return openGitFor(options, name);
     if (name === 'files' && options?.dir !== undefined) return openFilesFor(options);
     if (name === 'board') { // every board is a *.board.json; no file given = the default board in the state dir (survives closing the window)
       if (options?.file === undefined) { const file = defaultBoardFile(stateDir); fs.mkdirSync(path.dirname(file), { recursive: true }); migrateOldDefault(l.widgets, file); return openBoardFor({ ...options, file }); }
@@ -887,6 +887,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         try {
           if (g[1] === 'commit-message') return json(res, 200, await ai.commitMessage());
           if (g[1] === 'board') return json(res, 200, await ai.board(b));
+          if (g[1] === 'git-history') return json(res, 200, await ai.history(b));
           if (g[1] === 'palette') return json(res, 200, await planPalette(ai, b, cwd));
         } finally { aiBusy = false; }
         throw new HttpError(404, `unknown AI task ${g[1]}`);

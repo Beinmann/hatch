@@ -1,0 +1,216 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Commit graph with tags, authors and dates. Click a commit for its message and diff stat. "Annotate events" asks Claude
+     (task git-history, see "ai" in widget.json) which commits are milestones, releases, refactors and so on; the answers are
+     cached in the widget's data folder, keyed by commit hash, so only commits added since the last run are sent.
+     Read-only: every git call is a read. Parsing and layout live in model.js (also used by the tests). No libraries. -->
+<style>
+  :root{--ok:#4fd1a0;--warn:#f59e0b;--bad:#f87171;--info:#7aa7ff;--rowh:26px}
+  html,body{height:100%;margin:0;background:var(--bg,#111);color:var(--fg,#eee);font:12px/1.5 var(--mono,monospace)}
+  body{display:flex;flex-direction:column;overflow:hidden}
+  button{font:inherit;color:var(--accent,#4fd1c0);background:none;border:1px solid rgba(127,127,127,.4);border-radius:4px;padding:1px 9px;cursor:pointer}
+  button:hover:not(:disabled){background:rgba(127,127,127,.15)}
+  button:disabled{opacity:.5;cursor:default}
+  #bar{flex:none;display:flex;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid rgba(127,127,127,.25);min-width:0}
+  #bar b{font-size:14px;white-space:nowrap}
+  #bar .br{color:var(--accent,#4fd1c0);font-weight:bold;white-space:nowrap}
+  #bar .st{color:var(--muted,#888);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 auto}
+  #bar .st.bad{color:var(--bad)}
+  #bar label{color:var(--muted,#888);white-space:nowrap;cursor:pointer;user-select:none}
+  #legend{flex:none;display:flex;gap:4px 10px;flex-wrap:wrap;padding:3px 10px;color:var(--muted,#888);font-size:11px;border-bottom:1px solid rgba(127,127,127,.15)}
+  #legend:empty{display:none}
+  #list{flex:1 1 auto;overflow:auto;position:relative;min-height:60px}
+  #wrap{position:relative;min-width:max-content}
+  #g{position:absolute;left:0;top:0;pointer-events:none}
+  .row{height:var(--rowh);box-sizing:border-box;display:flex;gap:8px;align-items:center;white-space:nowrap;padding-right:10px;cursor:pointer;border-left:3px solid transparent}
+  .row:hover{background:rgba(127,127,127,.12)}
+  .row.sel{background:rgba(127,127,127,.22)}
+  .row.ev{background:color-mix(in srgb,var(--ec) 9%,transparent);border-left-color:var(--ec)}
+  .row.ev:hover,.row.ev.sel{background:color-mix(in srgb,var(--ec) 20%,transparent)}
+  .dim .row:not(.ev){opacity:.35}
+  .s{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:8ch}
+  .pill{flex:none;font-size:10px;line-height:1.35;padding:0 6px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--muted,#888);color:var(--muted,#888)}
+  .pill.head{background:var(--accent,#4fd1c0);color:#111;box-shadow:none;font-weight:bold}
+  .pill.tag{color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn)}
+  .pill.remote{color:var(--info);box-shadow:inset 0 0 0 1px var(--info)}
+  .chip{flex:none;max-width:26ch;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:1.4;padding:0 7px;border-radius:9px;color:#111;background:var(--ec);font-weight:bold}
+  .au{flex:none;width:2.2ch;height:2.2ch;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:bold;color:#111}
+  .t{flex:none;width:4ch;text-align:right;color:var(--muted,#888)}
+  .msg{padding:14px;color:var(--muted,#888)}.msg.bad{color:var(--bad)}
+  #detail{flex:none;height:42%;max-height:300px;overflow:auto;border-top:1px solid rgba(127,127,127,.35);padding:8px 12px 10px;background:rgba(127,127,127,.06)}
+  #detail[hidden]{display:none}
+  .subj{font-size:14px;font-weight:bold;white-space:normal;overflow-wrap:anywhere}
+  .meta{color:var(--muted,#888);display:flex;flex-wrap:wrap;gap:2px 12px;margin:2px 0 6px}
+  .meta .hh{color:var(--accent,#4fd1c0)}
+  .plink{color:var(--accent,#4fd1c0);cursor:pointer;text-decoration:underline dotted}
+  .ann{border-left:3px solid var(--ec);background:color-mix(in srgb,var(--ec) 12%,transparent);padding:3px 8px;margin:4px 0 6px;border-radius:0 4px 4px 0;white-space:normal}
+  .ann b{color:var(--ec)}
+  .body{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted,#888);margin:4px 0 6px;padding-left:8px;border-left:2px solid rgba(127,127,127,.3)}
+  .sum{color:var(--muted,#888);margin:6px 0 2px}.p{color:var(--ok)}.m{color:var(--bad)}
+  .f{display:flex;gap:8px;align-items:center;white-space:nowrap}
+  .f .pa{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .f .cnt{flex:none;color:var(--muted,#888);min-width:5ch;text-align:right}
+  .f .bars{flex:none;width:16ch;display:flex}
+  .bp,.bm{display:inline-block;height:.8em}.bp{background:var(--ok)}.bm{background:var(--bad)}
+</style>
+<div id="bar"><b id="repo">Git history</b><span class="br" id="branch"></span><span class="st" id="status">loading...</span>
+  <label title="Dim the commits that have no annotation"><input type="checkbox" id="only"> events only</label>
+  <button id="annotate" title="Ask Claude which commits are milestones, releases, refactors... Only commits that are new since the last run are sent." disabled>Annotate events</button></div>
+<div id="legend"></div>
+<div id="list"><div id="wrap"><svg id="g"></svg><div id="rows"></div></div></div>
+<div id="detail" hidden></div>
+<script src="/sdk.js"></script>
+<script src="model.js"></script>
+<script>
+(function () {
+  const M = window.HistoryModel;
+  const ROWH = 26, LANEW = 14, PAD = 12, MAX_LANES = 14;
+  const LANE_COLORS = ['#4fd1c0', '#7aa7ff', '#f0b36a', '#b79cf5', '#f08fa8', '#9bd17a', '#e0c35a', '#5fd0e8'];
+  const KIND = {
+    milestone: { c: '#f5c542', i: '★' }, release: { c: '#4fd1a0', i: '▲' }, feature: { c: '#7aa7ff', i: '+' },
+    refactor: { c: '#b79cf5', i: '↻' }, fix: { c: '#9bd17a', i: '✓' }, breaking: { c: '#f87171', i: '!' },
+    docs: { c: '#9aa5b1', i: '¶' }, infra: { c: '#f59e0b', i: '⚙' }, other: { c: '#9aa5b1', i: '•' },
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const laneColor = (k) => LANE_COLORS[k % LANE_COLORS.length];
+  const hue = (s) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+
+  let log = null, lay = null, ann = M.sanitize(null), annLoaded = false;
+  let selected = null, detail = null, busy = '', note = '', noteBad = false, shownRows = '', shownDetail = '';
+  const byHash = () => new Map(log.commits.map((c) => [c.hash, c]));
+
+  function graphSvg(l, n) {
+    const w = PAD * 2 + (Math.min(l.width, MAX_LANES) - 1) * LANEW, X = (k) => PAD + Math.min(k, MAX_LANES - 1) * LANEW;
+    const p = []; const commits = log.commits;
+    l.rows.forEach((r, i) => {
+      const y0 = i * ROWH, ym = y0 + ROWH / 2, y1 = y0 + ROWH, xl = X(r.lane);
+      for (const k of r.pass) p.push(`<path d="M${X(k)} ${y0}V${y1}" stroke="${laneColor(k)}"/>`);
+      for (const k of r.join) p.push(`<path d="M${X(k)} ${y0}${k === r.lane ? `V${ym}` : `C${X(k)} ${ym} ${xl} ${y0} ${xl} ${ym}`}" stroke="${laneColor(k)}"/>`);
+      for (const k of r.out) p.push(`<path d="M${xl} ${ym}${k === r.lane ? `V${y1}` : `C${xl} ${y1} ${X(k)} ${ym} ${X(k)} ${y1}`}" stroke="${laneColor(k === r.lane ? r.lane : k)}"/>`);
+    });
+    l.rows.forEach((r, i) => {
+      const c = commits[i], cx = X(r.lane), cy = i * ROWH + ROWH / 2, col = laneColor(r.lane), ev = ann.events[c.hash];
+      if (ev) p.push(`<circle cx="${cx}" cy="${cy}" r="8" fill="${KIND[ev.kind].c}" fill-opacity=".25" stroke="${KIND[ev.kind].c}" stroke-width="1.5"/>`);
+      if (c.refs.some((x) => x.kind === 'tag')) p.push(`<rect x="${cx - 5}" y="${cy - 5}" width="10" height="10" transform="rotate(45 ${cx} ${cy})" fill="var(--warn)"/>`);
+      else p.push(c.parents.length > 1 ? `<circle cx="${cx}" cy="${cy}" r="4" fill="var(--bg,#111)" stroke="${col}" stroke-width="2"/>` : `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${col}"/>`);
+      if (c.hash === selected) p.push(`<circle cx="${cx}" cy="${cy}" r="9.5" fill="none" stroke="var(--fg,#eee)" stroke-width="1.5"/>`);
+    });
+    return { w, html: `<g fill="none" stroke-width="2" stroke-linecap="round">${p.join('')}</g>`, h: n * ROWH };
+  }
+
+  function rowsHtml(now) {
+    const only = $('only').checked, multi = new Set(log.commits.map((c) => c.author)).size > 1;
+    return `<div${only ? ' class="dim"' : ''}>` + log.commits.map((c, i) => {
+      const r = lay.rows[i], ev = ann.events[c.hash], pills = c.refs.filter((x) => !(x.kind === 'head' && x.name === log.head && c.refs.length === 1))
+        .map((x) => `<span class="pill ${x.kind}">${esc(x.name)}</span>`).join('');
+      const k = ev && KIND[ev.kind];
+      return `<div class="row${ev ? ' ev' : ''}${c.hash === selected ? ' sel' : ''}" data-hash="${c.hash}" style="padding-left:${gw + 8}px${ev ? `;--ec:${k.c}` : ''}"${ev ? ` title="${esc(ev.title + (ev.note ? ': ' + ev.note : ''))}"` : ''}>`
+        + pills + `<span class="s">${esc(c.subject)}</span>` + (ev ? `<span class="chip">${k.i} ${esc(ev.title)}</span>` : '')
+        + (multi ? `<span class="au" style="background:hsl(${hue(c.author)} 55% 62%)" title="${esc(c.author)}">${esc([...c.author.trim()][0] || '?').toUpperCase()}</span>` : '')
+        + `<span class="t" title="${esc(M.dateStr(c.time))}">${M.ago(c.time, now)}</span></div>`;
+    }).join('') + '</div>';
+  }
+  let gw = 0;
+
+  function legendHtml() {
+    const n = {}; for (const c of log.commits) { const e = ann.events[c.hash]; if (e) n[e.kind] = (n[e.kind] || 0) + 1; }
+    return M.KINDS.filter((k) => n[k]).map((k) => `<span><span style="color:${KIND[k].c}">${KIND[k].i}</span> ${k} ${n[k]}</span>`).join('');
+  }
+
+  function detailHtml() {
+    const c = byHash().get(selected); if (!c) return '';
+    const ev = ann.events[c.hash], d = detail && detail.hash === c.hash ? detail : null, map = byHash();
+    let h = `<div class="subj">${esc(c.subject)}</div><div class="meta"><span class="hh">${c.hash.slice(0, 10)}</span><span>${esc(c.author)}</span><span>${esc(new Date(c.time * 1000).toLocaleString())}</span>`
+      + c.parents.map((p) => `<span>${'parent'} ${map.has(p) ? `<span class="plink" data-hash="${p}">${p.slice(0, 7)}</span>` : p.slice(0, 7)}</span>`).join('')
+      + (c.refs.length ? `<span>${c.refs.map((x) => esc(x.name)).join(', ')}</span>` : '') + '</div>';
+    if (ev) h += `<div class="ann" style="--ec:${KIND[ev.kind].c}"><b>${KIND[ev.kind].i} ${esc(ev.kind)}: ${esc(ev.title)}</b>${ev.note ? `<br>${esc(ev.note)}` : ''}</div>`;
+    if (!d) return h + '<div class="msg">loading...</div>';
+    if (d.state !== 'ok') return h + '<div class="msg bad">This commit cannot be shown (it may have been garbage collected).</div>';
+    if (d.body && d.body !== c.subject) h += `<div class="body">${esc(d.body.slice(c.subject.length).trim() || d.body)}</div>`;
+    const max = Math.max(1, ...d.files.map((f) => f.add + f.del));
+    h += `<div class="sum">${d.files.length} file${d.files.length === 1 ? '' : 's'} changed <span class="p">+${d.add}</span> <span class="m">-${d.del}</span>${c.parents.length > 1 ? ' (against the first parent)' : ''}</div>`;
+    h += d.files.slice(0, 200).map((f) => `<div class="f"><span class="pa" title="${esc(f.path)}">${esc(f.path)}</span><span class="cnt">${f.binary ? 'bin' : `<span class="p">+${f.add}</span> <span class="m">-${f.del}</span>`}</span><span class="bars"><span class="bp" style="width:${(f.add / max) * 100}%"></span><span class="bm" style="width:${(f.del / max) * 100}%"></span></span></div>`).join('');
+    return h + (d.files.length > 200 ? `<div class="sum">... and ${d.files.length - 200} more files</div>` : '');
+  }
+
+  function setNote(t, bad) { note = t; noteBad = !!bad; $('status').textContent = t; $('status').classList.toggle('bad', !!bad); $('status').title = t; }
+  function statusLine() {
+    if (busy) return setNote(busy);
+    if (!log || log.state !== 'ok') return;
+    if (note) return setNote(note, noteBad);
+    const nNew = M.pending(log.commits, ann).length, nEv = log.commits.filter((c) => ann.events[c.hash]).length;
+    setNote(`${log.commits.length} commits${log.commits.length >= 300 ? ' (latest 300)' : ''} · ${nEv} event${nEv === 1 ? '' : 's'}${annLoaded ? ` · ${nNew} not annotated yet` : ''}`);
+  }
+
+  function render() {
+    const err = $('rows');
+    if (!log) { err.innerHTML = '<div class="msg">loading...</div>'; return; }
+    $('annotate').disabled = !!busy || !annLoaded || log.state !== 'ok' || !M.pending(log.commits, ann).length;
+    $('annotate').textContent = busy ? 'Annotating...' : 'Annotate events';
+    if (log.state !== 'ok') { $('g').innerHTML = ''; err.innerHTML = `<div class="msg bad">${log.state === 'nodir' ? 'The folder this widget points at no longer exists.' : 'Not a git repository. Open the widget with: hatch widget open git-history --dir PATH'}</div>`; $('legend').innerHTML = ''; $('detail').hidden = true; return; }
+    $('repo').textContent = log.top.split('/').pop() || 'Git history'; $('branch').textContent = log.head || 'detached HEAD';
+    lay = M.layout(log.commits); const g = graphSvg(lay, log.commits.length); gw = g.w;
+    const html = rowsHtml(Date.now()), key = `${html}|${g.html}`;
+    if (key !== shownRows) {
+      shownRows = key; err.innerHTML = html;
+      $('g').setAttribute('width', gw); $('g').setAttribute('height', g.h); $('g').innerHTML = g.html;
+      $('legend').innerHTML = legendHtml();
+    }
+    statusLine();
+    const dh = selected ? detailHtml() : '';
+    $('detail').hidden = !selected;
+    if (dh !== shownDetail) { shownDetail = dh; $('detail').innerHTML = dh; }
+  }
+
+  function select(hash) {
+    if (selected === hash) { selected = null; detail = null; render(); return; }
+    selected = hash; detail = null; render(); $('detail').scrollTop = 0;
+    hatch.call('show', hash).then((v) => { if (selected !== hash) return; detail = { hash, ...M.parseShow(v && v.out) }; if (v && v.error && !v.out) detail.state = 'bad'; render(); },
+      () => { if (selected === hash) { detail = { hash, state: 'bad' }; render(); } });
+    const row = document.querySelector(`.row[data-hash="${hash}"]`); if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ---- annotations: the cache file is written in chunks through the "save" source (call arguments are short)
+  function saveAnn(a) {
+    const parts = M.chunks(a); let p = hatch.call('save', 'B ' + parts[0]);
+    parts.slice(1).forEach((c) => { p = p.then(() => hatch.call('save', 'A ' + c)); });
+    return p.then(() => hatch.call('save', 'C')).then((r) => { if (r && r.error) throw new Error(r.error); });
+  }
+  async function annotate() {
+    if (busy || !log || log.state !== 'ok' || !annLoaded) return;
+    const total = M.pending(log.commits, ann).length; let done = 0; note = '';
+    try {
+      for (;;) {
+        const batch = M.pending(log.commits, ann).slice(0, 100); if (!batch.length) break;
+        busy = `asking Claude about ${batch.length} new commit${batch.length === 1 ? '' : 's'}${total > batch.length ? ` (${done} of ${total} done)` : ''}...`; render();
+        const answer = await hatch.ai('git-history', { commits: M.payload(batch) });
+        ann = M.merge(ann, batch, answer); done += batch.length; shownRows = ''; render();
+        await saveAnn(ann);
+      }
+      busy = ''; setNote(`annotated ${done} commit${done === 1 ? '' : 's'}`);
+    } catch (e) {
+      busy = ''; setNote(`Annotation stopped${done ? ` after ${done} commits (kept)` : ''}: ${e && e.message ? e.message : e}`, true);
+    }
+    render();
+  }
+
+  $('annotate').addEventListener('click', annotate);
+  $('only').addEventListener('change', () => { shownRows = ''; render(); });
+  document.addEventListener('click', (e) => { const x = e.target.closest('[data-hash]'); if (x && (x.classList.contains('plink') || x.closest('#rows'))) { select(x.dataset.hash); } });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); select(selected); } });
+
+  hatch.on('history', (v) => {
+    if (v.error && !v.out) { log = { state: 'ok', top: '', head: '', commits: [] }; setNote(v.error, true); return; }
+    log = M.parseLog(v.out); render();
+  });
+  hatch.ready(() => {
+    hatch.call('load').then((r) => {
+      if (r && r.error) throw new Error(r.error);
+      ann = M.sanitize(r && r.json); annLoaded = true; shownRows = ''; render();
+    }).catch((e) => { setNote('Annotations unavailable (' + e.message + '); the timeline still works.', true); });
+  });
+  setInterval(() => { if (log && log.state === 'ok') { shownRows = ''; render(); } }, 60000);   // relative times
+})();
+</script>
