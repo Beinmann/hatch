@@ -2,7 +2,7 @@
 const EVERY_MS = 2 * 60 * 1000; // the server caches and only runs the CLI now and then; this just re-reads it
 
 export function initLimits({ el, api, toast, node }) {
-  let timer = null; let last = null; let pop = null;
+  let timer = null; let last = null; let pop = null; let enabled = true; let started = false;
   const resetIn = (iso) => {
     const ms = Date.parse(iso) - Date.now();
     if (!(ms > 0)) return 'resets soon';
@@ -33,6 +33,7 @@ export function initLimits({ el, api, toast, node }) {
     last = data;
     const c = data?.claude;
     node.replaceChildren();
+    if (!enabled) { node.hidden = true; return; }
     if (!c || c.error) { node.hidden = true; node.title = c?.error || ''; return; }
     node.hidden = false;
     node.append(...['fiveHour', 'sevenDay'].filter((k) => c[k]).map((k) => {
@@ -45,11 +46,14 @@ export function initLimits({ el, api, toast, node }) {
     node.title = `Claude plan limits (click for details)${c.stale ? `\nShowing older data: ${c.stale}` : ''}`;
   }
   async function refresh(force = false) {
+    if (!enabled) return;
     try { paint(await api('GET', `/api/limits${force ? '?refresh=1' : ''}`)); } catch (e) { paint({ claude: { error: e.message } }); }
   }
   node.addEventListener('click', () => (pop ? closePop() : openPop()));
   return {
-    start() { refresh(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS); },
+    /** Show or hide the usage in the header; hidden also stops the polling. */
+    setEnabled(on) { enabled = !!on; if (!enabled) { closePop(); clearInterval(timer); timer = null; node.hidden = true; } else if (started) this.start(); },
+    start() { started = true; refresh(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS); },
     refresh: async () => { await refresh(true); toast(node.hidden ? `Claude limits unavailable: ${node.title}` : 'Claude limits refreshed'); },
   };
 }

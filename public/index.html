@@ -26,7 +26,6 @@
     <button id="fxoff" type="button">Turn effect off</button></div>
   </div></span>
   <button id="presenterchip" type="button" class="chip warn" hidden title="Presenter mode is on (opaque, no effects, zoomed in); click to turn it off"></button>
-  <button id="agentchip" type="button" class="chip idle" title="Agents running (progress plans with a running step)"><span class="agentdot" aria-hidden="true"></span><span id="agenttext"></span></button>
   <span id="wsbar" class="chips" title="Workspaces: switch with the palette (workspace: switch) or leader ] [ / w 1-9"></span>
   <button id="wsnotice" type="button" class="chip warn" hidden></button>
   <span class="grow"></span>
@@ -44,6 +43,7 @@
     <label>Leader key <input type="text" id="optLeader" size="12" autocomplete="off" spellcheck="false" title="Chord that starts window control, for example Ctrl+Space or Alt+Space"></label>
     <label>Peek key <select id="optPeek" title="Hold it alone to hide everything but the terminal; release to bring everything back"><option value="Alt">Alt</option><option value="Shift">Shift</option><option value="Control">Ctrl</option><option value="Meta">Meta</option><option value="off">off</option></select></label>
     <label><input type="checkbox" id="optNums" title="Small dimmed number on each window's title bar (N, or N.m inside a folder); off = only while Ctrl or the leader key is held"> Always show window numbers</label>
+    <label><input type="checkbox" id="optUsage"> Show AI usage (5h / weekly limits) in the header</label>
     <label><input type="checkbox" id="optSound"> Sound on notifications</label>
     <button type="button" id="optNotify">Enable desktop notifications</button>
     <div class="muted small">Focus terminal: leader key, then t · command palette: Ctrl+Alt+P · all shortcuts: palette → Keyboard shortcuts</div>

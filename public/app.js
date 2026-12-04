@@ -19,7 +19,6 @@ import output from './panels/output.js';
 import terminalPanel from './panels/terminal.js';
 import gitPanel from './panels/git.js';
 import trashPanel from './panels/trash.js';
-import { countAgents, agentChipView } from './agent-count.js';
 import { initLimits } from './limits.js';
 import { createPalette } from './palette.js';
 import { moreMenuItems, showWorkspaceChips, menuFocusIndex } from './more-menu.js';
@@ -234,14 +233,6 @@ function paintProgressStrip() {
 }
 function toggleProgress() { progressVisible = !progressVisible; store.set('progress-visible', progressVisible); paintProgressStrip(); }
 progressListeners.add(paintProgressStrip);
-// Agents chip: counts progress plans with a running step (see agent-count.js); repaints on every plan change.
-function paintAgentChip() {
-  const v = agentChipView(countAgents([progressState, ...plansState.values()]));
-  const b = $('agentchip'); b.className = `chip ${v.state}`; b.setAttribute('aria-label', v.label); b.title = v.label; $('agenttext').textContent = v.text;
-}
-progressListeners.add(paintAgentChip); planListeners.add(paintAgentChip);
-$('agentchip').addEventListener('click', openProgress);
-paintAgentChip();
 paintProgressStrip();
 
 const dockEl = $('dock'); const splitEl = $('split');
@@ -1096,6 +1087,7 @@ const palette = createPalette({
       add(`${p.minimized ? 'Restore' : 'Minimize'} window: ${p.title}`, p.id, () => ctx.patch(p.id, { minimized: !p.minimized }));
     }
     add('Search in files...', 'grep', () => { const q = (window.prompt('Search for (regex), in the server directory') || '').trim(); if (!q) return; const sq = (x) => `'${x.replace(/'/g, `'\\''`)}'`; const cmd = `if command -v rg >/dev/null 2>&1; then rg -n --no-heading --color never -- ${sq(q)} .; else grep -rnI --exclude-dir=.git --exclude-dir=node_modules -- ${sq(q)} .; fi`; return api('POST', '/api/runs', { cmd, cwd: info.cwd }).then((r) => api('POST', '/api/panels', { type: 'output', title: `grep ${q}`.slice(0, 40), props: { cmd: `grep ${q}`, runId: r.id, cwd: info.cwd, rerun: cmd } })); });
+    add(store.get('showUsage', true) ? 'Hide AI usage in header' : 'Show AI usage in header', '5-hour and weekly limits', () => { const on = !store.get('showUsage', true); store.set('showUsage', on); setUsageShown(on); });
     add('Refresh Claude limits', '5-hour and weekly usage', () => limitsUi.refresh());
     add('Open git window', 'status, stage, commit', () => api('POST', '/api/panels', { type: 'git', title: 'Git', props: { dir: info.cwd } }));
     add('Open trash window', 'list and restore closed windows', () => api('POST', '/api/panels', { type: 'trash', title: 'Trash' }));
@@ -1135,6 +1127,9 @@ window.hatchApp = { wm, term, api, widgets, wsNames, switchWs };
 
 // Claude plan limits in the header (hidden without the Claude CLI)
 const limitsUi = initLimits({ el, api, toast, node: $('limits') });
+const setUsageShown = (on) => { limitsUi.setEnabled(on); $('optUsage').checked = on; };
+$('optUsage').addEventListener('change', (e) => { store.set('showUsage', e.target.checked); limitsUi.setEnabled(e.target.checked); });
+limitsUi.setEnabled(store.get('showUsage', true)); $('optUsage').checked = store.get('showUsage', true);
 if (!isViewOnly()) limitsUi.start();
 
 // ---- more-options menu (header, right): Commands, Progress, Settings and workspace management ----
