@@ -24,12 +24,15 @@ export function claudeArgs({ model = DEFAULT_MODEL, tools = '', maxBudgetUsd = D
 const notFound = (bin) => `\`${bin}\` not found on PATH: install Claude Code, or set HATCH_CLAUDE to its path`;
 const failure = (bin, code, stderr, stdout) => `${bin} -p failed (exit ${code}): ${String(stderr || stdout || '').trim().split('\n').slice(-3).join(' ') || 'no output'}. Run \`${bin} -p hi\` to check it is logged in.`;
 
-/** Runs `claude -p` once; resolves with stdout (trimmed of nothing), rejects with a ClaudeError that says what to do. */
-export function runClaude({ prompt, timeoutMs = DEFAULT_TIMEOUT_MS, cwd = os.tmpdir(), ...opts }) {
+/** Runs `claude -p` once (`signal` aborts it: the child is killed); resolves with stdout (trimmed of nothing), rejects with a ClaudeError that says what to do. */
+export function runClaude({ prompt, timeoutMs = DEFAULT_TIMEOUT_MS, cwd = os.tmpdir(), signal, ...opts }) {
   return new Promise((resolve, reject) => {
     const bin = claudeBin(); let out = ''; let err = ''; let child; let settled = false;
-    const end = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+    const end = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); signal?.removeEventListener('abort', cancel); fn(v); };
+    const cancel = () => { try { child?.kill('SIGTERM'); } catch { /* gone */ } end(reject, new ClaudeError('cancelled', 'cancelled')); };
+    if (signal?.aborted) return reject(new ClaudeError('cancelled', 'cancelled'));
     const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch { /* gone */ } end(reject, new ClaudeError(`the Claude CLI did not answer within ${Math.round(timeoutMs / 1000)} s`, 'timeout')); }, timeoutMs);
+    signal?.addEventListener('abort', cancel, { once: true });
     try { child = spawn(bin, claudeArgs(opts), { cwd, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { return end(reject, new ClaudeError(e.message)); }
     child.on('error', (e) => end(reject, new ClaudeError(e.code === 'ENOENT' ? notFound(bin) : e.message, e.code === 'ENOENT' ? 'missing' : 'failed')));
     child.stdout.setEncoding('utf8'); child.stdout.on('data', (d) => { out += d; });

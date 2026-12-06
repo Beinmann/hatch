@@ -33,7 +33,7 @@ import { findBackground, setBackground, clearBackground, setMode, BackgroundErro
 import * as wsapi from './workspaces.js';
 import { createLimits } from './limits.js';
 import { createAi } from './ai.js';
-import { planPalette, runCommands } from './ai-palette.js';
+import { planPalette, runCommands, buildContext } from './ai-palette.js';
 import { parseProxyPath, proxyHttp, proxyUpgrade } from './proxy.js';
 import { acquireLock } from './instance-guard.js';
 import { createConfigGuard } from './config-guard.js';
@@ -857,14 +857,19 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
         // AI suggestions: the answer is data for the page to show, never applied here..
         const b = await readJson(req, 256 * 1024);
         // running the commands the user just confirmed is not a model call; every command is validated again here
-        if (g[1] === 'palette-run') return json(res, 200, { results: await runCommands(b?.commands, { cwd, stateDir, ws: b?.ws }) });
+        // a page that cancels (or goes away) aborts the request: the model call is killed, a running command batch stops
+        const gone = new AbortController(); res.on('close', () => { if (!res.writableEnded) gone.abort(); });
+        if (g[1] === 'palette-run') return json(res, 200, { results: await runCommands(b?.commands, { cwd, stateDir, ws: b?.ws, signal: gone.signal }) });
         if (aiBusy) throw new HttpError(429, 'another AI request is still running; wait for it to finish');
         aiBusy = true;
         try {
           if (g[1] === 'commit-message') return json(res, 200, await ai.commitMessage());
           if (g[1] === 'board') return json(res, 200, await ai.board(b));
           if (g[1] === 'git-history') return json(res, 200, await ai.history(b));
-          if (g[1] === 'palette') return json(res, 200, await planPalette(ai, b, cwd));
+          if (g[1] === 'palette') {
+            let bookmarks = []; try { const v = JSON.parse(fs.readFileSync(l.bookmarks, 'utf8')); if (Array.isArray(v)) bookmarks = v; } catch { /* none */ }
+            return json(res, 200, await planPalette(ai, b, cwd, { context: buildContext({ snapshot: state.snapshot(), bookmarks, cwd, root: fsapi.getRoot() }), signal: gone.signal }));
+          }
         } finally { aiBusy = false; }
         throw new HttpError(404, `unknown AI task ${g[1]}`);
       }

@@ -957,17 +957,31 @@ function primaryCommands() {
     { label: 'Keyboard shortcuts', run: showHelp },
   ];
 }
-// Palette "?": the server asks Claude for a plan and validates every command against an allowlist (src/ai-palette.js); the page shows
+// Palette "?" (or 3+ words that match nothing): the server asks Claude for a plan and validates every command against an allowlist (src/ai-palette.js); the page shows
 // the plan, and only a click on Run sends the commands back (the server validates them again).
-async function askClaude(text) {
-  toast('Asking Claude...', 'info', 2500);
+// A toast that stays until done() and has a Cancel button, so a pending or running request can be stopped.
+function pendingToast(text, onCancel) {
+  const t = el('div', { class: 'toast info', role: 'status' }, text, ' ', el('button', { type: 'button', onclick: () => { onCancel(); t.remove(); } }, 'Cancel'));
+  $('toasts').append(t);
+  return { done: () => t.remove() };
+}
+const isAbort = (e) => e?.name === 'AbortError';
+async function askAi(text) {
   const ws = window.hatchApp?.wm.current();
-  const plan = await api('POST', '/api/ai/palette', { text });
+  const planCtl = new AbortController(); const waiting = pendingToast('Asking AI...', () => planCtl.abort());
+  let plan;
+  try { plan = await api('POST', '/api/ai/palette', { text }, { signal: planCtl.signal }); }
+  catch (e) { if (isAbort(e)) return toast('Cancelled', 'info', 1500); throw e; }
+  finally { waiting.done(); }
   const skipped = plan.rejected.length ? `\n\nNot allowed, left out:\n${plan.rejected.map((r) => `${r.text}  (${r.reason})`).join('\n')}` : '';
-  if (!plan.commands.length) return toast(`${plan.say || 'Claude proposed no runnable commands.'}${plan.rejected.length ? ` (${plan.rejected.length} refused)` : ''}`, 'info', 7000);
-  const ok = await askBox({ title: 'Run these commands?', text: `${plan.say ? `${plan.say}\n\n` : ''}${plan.commands.map((c) => c.text).join('\n')}${skipped}`, ok: 'Run' });
+  if (!plan.commands.length) return toast(`${plan.say || 'The AI proposed no runnable commands.'}${plan.rejected.length ? ` (${plan.rejected.length} refused)` : ''}`, 'info', 7000);
+  const ok = await askBox({ title: 'Ask AI: run these commands?', text: `${plan.say ? `${plan.say}\n\n` : ''}${plan.commands.map((c) => c.text).join('\n')}${skipped}`, ok: 'Run' });
   if (!ok) return;
-  const res = await api('POST', '/api/ai/palette-run', { commands: plan.commands.map((c) => c.argv), ws });
+  const runCtl = new AbortController(); const running = pendingToast('Running...', () => runCtl.abort());
+  let res;
+  try { res = await api('POST', '/api/ai/palette-run', { commands: plan.commands.map((c) => c.argv), ws }, { signal: runCtl.signal }); }
+  catch (e) { if (isAbort(e)) return toast('Cancelled; commands already finished are not undone', 'warn', 4000); throw e; }
+  finally { running.done(); }
   const failed = res.results.find((r) => r.code !== 0);
   toast(failed ? `Failed: ${failed.text}: ${failed.out || `exit ${failed.code}`}` : `Ran ${res.results.length} command${res.results.length === 1 ? '' : 's'}`, failed ? 'bad' : 'info', failed ? 7000 : 2500);
 }
@@ -977,14 +991,16 @@ const palette = createPalette({
   usage: () => store.get('palette-usage', {}),
   onUsed: (label) => { const u = store.get('palette-usage', {}); u[label] = (u[label] || 0) + 1; const top = Object.entries(u).sort((a, b) => b[1] - a[1]).slice(0, 60); store.set('palette-usage', Object.fromEntries(top)); },
   // "!command" runs a shell command in an output window (Emacs M-!)
-  dynamic: (q) => {
+  dynamic: (q, { matches = 0 } = {}) => {
     // "=2*(3+4)", "=5km in miles", "=today+30d": a calculator (Emacs calc); Enter copies the result and types nothing
     if (q.startsWith('=') && q.length > 1) {
       try { const r = evaluate(q.slice(1)); return [{ label: `= ${r}`, hint: 'Enter copies the result', dynamic: true, run: async () => { const { copyText } = await import('./terminal.js'); toast((await copyText(r)) ? `Copied ${r}` : r, 'info', 3000); } }]; }
       catch (e) { return [{ label: `= ?`, hint: e.message, dynamic: true, run: () => {} }]; }
     }
     // "?sentence": Claude turns it into hatch commands, which are shown for confirmation before anything runs (only the sentence is sent)
-    if (q.startsWith('?') && q.trim().length > 1) return [{ label: `Ask Claude: ${q.slice(1).trim()}`, hint: 'Enter sends this sentence to Claude; you confirm before anything runs', dynamic: true, run: () => askClaude(q.slice(1).trim()) }];
+    // (the same row appears when 3 or more words match no command: "make the background blue")
+    const ask = q.startsWith('?') ? q.slice(1).trim() : (!matches && !/^[=!/@]/.test(q) && q.trim().split(/\s+/).length >= 3 ? q.trim() : '');
+    if (ask) return [{ label: `Ask AI: ${ask}`, hint: 'Enter sends this sentence to Claude; you confirm the plan before anything runs', dynamic: true, run: () => askAi(ask) }];
     if (q.startsWith('!') && q.trim().length > 1) return [{ label: `Run in a window: ${q.slice(1).trim()}`, hint: 'shell command', dynamic: true, run: () => runShell(q.slice(1).trim()) }];
     // "/name" opens a file in an editor window (VS Code Ctrl+P); "@name" types an @path mention (Claude Code) into the terminal
     if ((q.startsWith('/') || q.startsWith('@')) && q.length > 1 && fileCache) {

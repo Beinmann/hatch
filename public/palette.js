@@ -21,7 +21,7 @@ export function createPalette({ entries, initialEntries = () => [], dynamic = ()
     const input = el('input', { type: 'text', placeholder: 'Search commands, /files, !shell…', 'aria-label': 'Command palette', role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-controls': 'palette-results', autocomplete: 'off', spellcheck: 'false' });
     const list = el('ul', { id: 'palette-results', role: 'listbox', 'aria-label': 'Commands', 'aria-busy': 'true' });
     const status = el('div', { class: 'palette-status muted small', role: 'status' }, 'Loading commands…');
-    const help = el('div', { class: 'palette-help muted small' }, '↑↓ move · Enter open · Esc return', el('span', {}, '/ files · ! run · @ mention · ? ask Claude'));
+    const help = el('div', { class: 'palette-help muted small' }, '↑↓ move · Enter open · Esc return', el('span', {}, '/ files · ! run · @ mention · ? ask AI'));
     let all = initialEntries(); let used = usage(); let shown = []; let sel = 0; let loading = true;
     const highlight = () => {
       [...list.children].forEach((n, i) => { n.classList.toggle('on', i === sel); n.setAttribute('aria-selected', String(i === sel)); });
@@ -30,10 +30,10 @@ export function createPalette({ entries, initialEntries = () => [], dynamic = ()
     };
     const paint = () => {
       const q = input.value.trim().toLowerCase();
-      const extra = dynamic(input.value);
       const sorted = q
         ? all.map((e) => [score(e.label, q), e]).filter(([s]) => s >= 0).map(([s, e]) => [s + Math.min(40, (used[e.label] || 0) * 4), e]).sort((a, b) => b[0] - a[0]).map(([, e]) => e)
         : [...all].sort((a, b) => (used[b.label] || 0) - (used[a.label] || 0));
+      const extra = dynamic(input.value, { matches: sorted.length });
       shown = [...extra, ...sorted].slice(0, 50);
       sel = Math.max(0, Math.min(sel, shown.length - 1));
       status.hidden = !!shown.length;
