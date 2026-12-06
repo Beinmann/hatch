@@ -14,7 +14,7 @@ import { shortPath } from '../src/instance.js';
 const HELP = `hatch-server: run and administer the Hatch server. (To drive the page from the terminal use \`hatch\`.)
 
 usage:
-  hatch-server serve [--host H] [--port N] [--state DIR] [--session NAME] [--cwd DIR] [--root DIR] [--view-only] [--tmux-status] [--yes]
+  hatch-server serve [--host H] [--port N] [--state DIR] [--session NAME] [--cwd DIR] [--root DIR] [--tmux-status] [--yes]
   hatch-server start|stop|restart|status [serve options]   run the server in the background (pid in <state>/hatch.pid, log in <state>/log/daemon.log)
   hatch-server agent init [--target claude|codex|both]     add persistent project instructions (same as hatch agent init)
   hatch-server clear [--state DIR] [--yes]   delete everything in the state dir except allowed-hosts (widgets, notes, trash, token) to recover from a bad state; asks first, refuses while a server uses it
@@ -27,8 +27,7 @@ usage:
   hatch-server logout ID | --all       end one login (the id from \`sessions\`) or all of them
   hatch-server token touch [--state DIR]  record that you changed the token yourself (the page warns when the token is older than 30 days; rotate-token does this by itself)
   hatch-server rotate-token            make a new token, end every login, print the new token once
-  hatch-server panic                  emergency: end every login, roll the token, remove the view token, drop a pending one-time code and hosted-page secrets; the new token is not printed (see \`token\`; also: hatch panic)
-  hatch-server url --view              print a watch-only URL (makes a separate view token the first time); --revoke-view removes it (watch-only links may be removed in a future version)
+  hatch-server panic                  emergency: end every login, roll the token, remove any leftover view token from an old config, drop a pending one-time code and hosted-page secrets; the new token is not printed (see \`token\`; also: hatch panic)
   hatch-server doctor [--state DIR]    check node, python3, tmux, state dir, server
   hatch-server service [--state DIR] [--port N] [--host H]   print a systemd user unit that starts hatch-server serve (nothing is installed)
   hatch-server --help | --version
@@ -47,11 +46,11 @@ function parse(argv) {
     if (a === '--') { o._.push(...argv.slice(i + 1)); break; }
     if (a === '-h' || a === '--help') o.help = true;
     else if (a === '--version') o.version = true;
-    else if (a === '--view-only') o['view-only'] = 'true';
+    else if (a === '--view-only' || a === '--view' || a === '--revoke-view') fail(`${a} was removed: watch-only links no longer exist. Use the normal login (\`hatch-server token\` or \`hatch-server code\`).`);
     else if (a === '--tmux-status') o['tmux-status'] = 'true';
     else if (a === '--yes') o.yes = 'true';
     else if (a === '--all') o.all = 'true';
-    else if (a === '--view' || a === '--revoke-view' || a === '--once' || a === '--revoke-once' || a === '--revoke') o[a.slice(2)] = 'true';
+    else if (a === '--once' || a === '--revoke-once' || a === '--revoke') o[a.slice(2)] = 'true';
     else if (a.startsWith('--')) { const [k, v] = a.slice(2).split(/=(.*)/s); o[k] = v ?? argv[++i]; if (o[k] === undefined) fail(`--${k} needs a value`); }
     else o._.push(a);
   }
@@ -63,7 +62,7 @@ async function admin(dir, method, route) {
   if (!liveOwner(dir)) return null;
   const { makeClient } = await import('../src/find.js');
   try { return await makeClient(dir)(method, route); }
-  catch (e) { fail(/\b403\b/.test(e.message) ? `the running server is view-only and refuses this. Stop it (\`hatch-server stop\`) and run the command again.` : e.message); }
+  catch (e) { fail(e.message); }
 }
 function fail(m, code = 1) { console.error(`hatch-server: ${m}`); process.exit(code); }
 
@@ -164,13 +163,7 @@ async function oneTimeCode(dir, revoke) {
 }
 if (cmd === 'code') { await oneTimeCode(findStateDir({ state: o.state }), !!o.revoke); }
 if (cmd === 'url') {
-  const dir = findStateDir({ state: o.state }); const c = readConfig(dir); const file = path.join(dir, 'config.json');
-  const save = (cfg) => { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 }); fs.renameSync(tmp, file); }; // temp + rename: a running server never reads half a file
-  if (process.argv.includes('--revoke-view')) { delete c.viewToken; save(c); console.log('view token removed: existing watch-only links stop working'); process.exit(0); }
-  if (process.argv.includes('--view')) {
-    if (!c.viewToken) { c.viewToken = (await import('node:crypto')).randomBytes(16).toString('hex'); save(c); }
-    console.log(`http://${linkHost(c.host)}:${c.port}/?t=${c.viewToken}`); if (isLoopbackHost(c.host)) console.error('Note: the server listens on this machine only, so this link works only here. Start it with --host 0.0.0.0 (or a Tailscale address) for other devices.'); console.log('Watch-only: this link can see the terminal and windows but cannot type, run, or read files.'); process.exit(0);
-  }
+  const dir = findStateDir({ state: o.state }); const c = readConfig(dir);
   if (o.once || o['revoke-once']) { // old spelling: kept as aliases of `code`
     console.error(`Note: \`url ${o.once ? '--once' : '--revoke-once'}\` is replaced by \`hatch-server code${o.once ? '' : ' --revoke'}\` (there is no login link any more).`);
     await oneTimeCode(dir, !!o['revoke-once']);
@@ -205,17 +198,17 @@ if (cmd === 'sessions' || cmd === 'logout' || cmd === 'rotate-token' || cmd === 
     if (!r) { try { const n = id ? offline().revoke(id) : offline().revokeAll(); if (id && !n) fail(`no session with id ${id} (see \`hatch-server sessions\`)`); r = { ended: n }; } catch (e) { fail(e.message); } }
     console.log(`ended ${r.ended} login${r.ended === 1 ? '' : 's'}`); process.exit(0);
   }
-  if (cmd === 'panic') { // rotate-token plus: view token removed, pending links dropped. The new token is NOT printed (it may run in a shared terminal or from an agent): `hatch-server token` shows it.
+  if (cmd === 'panic') { // rotate-token plus: any leftover view token removed, pending links dropped. The new token is NOT printed (it may run in a shared terminal or from an agent): `hatch-server token` shows it.
     let r = await admin(dir, 'POST', '/api/auth/panic'); const live = !!r;
-    if (!r) { try { const { rotateTokenFile } = await import('../src/token.js'); const view = !!readConfig(dir).viewToken; rotateTokenFile(dir, { dropViewToken: true }); r = { ended: offline().revokeAll(), links: 0, view }; } catch (e) { fail(e.message); } }
-    console.log(`PANIC done (${live ? 'server running' : 'server not running, files edited'}): ${r.ended} login${r.ended === 1 ? '' : 's'} ended, token rolled, ${r.view ? 'view token removed' : 'no view token was set'}, ${r.links ? 'pending one-time code dropped, ' : ''}hosted-page secrets cleared.`);
+    if (!r) { try { const { rotateTokenFile, hasViewToken } = await import('../src/token.js'); const view = hasViewToken(dir); rotateTokenFile(dir); r = { ended: offline().revokeAll(), links: 0, view }; } catch (e) { fail(e.message); } }
+    console.log(`PANIC done (${live ? 'server running' : 'server not running, files edited'}): ${r.ended} login${r.ended === 1 ? '' : 's'} ended, token rolled, ${r.view ? 'leftover view token removed' : 'no view token found'}, ${r.links ? 'pending one-time code dropped, ' : ''}hosted-page secrets cleared.`);
     console.log(`New token is in ${path.join(dir, 'config.json')} (mode 0600); \`hatch-server token\` prints it. \`hatch\` and Claude read it from that file. Open streams close within about 5 seconds.`);
     process.exit(0);
   }
   let r = await admin(dir, 'POST', '/api/auth/rotate-token');
   if (!r) { try { const { rotateTokenFile } = await import('../src/token.js'); r = { token: rotateTokenFile(dir), ended: offline().revokeAll() }; } catch (e) { fail(e.message); } }
   console.log(r.token);
-  console.error(`New token written to ${path.join(dir, 'config.json')} (mode 0600); ${r.ended} login${r.ended === 1 ? '' : 's'} ended. Every browser must log in again; \`hatch\` and Claude pick the new token up from that file. A watch-only link is not affected (\`url --revoke-view\`).`);
+  console.error(`New token written to ${path.join(dir, 'config.json')} (mode 0600); ${r.ended} login${r.ended === 1 ? '' : 's'} ended. Every browser must log in again; \`hatch\` and Claude pick the new token up from that file.`);
   process.exit(0);
 }
 if (cmd === 'service') {
@@ -261,7 +254,7 @@ await confirmStateDir(choice);
 const savedHost = (() => { try { const h = JSON.parse(fs.readFileSync(path.join(stateDir, 'config.json'), 'utf8')).host; return typeof h === 'string' && h ? h : undefined; } catch { return undefined; } })();
 const host = o.host || savedHost || '127.0.0.1';
 let hatch;
-try { hatch = createHatch({ tmuxStatus: o['tmux-status'] === 'true', viewOnly: o['view-only'] === 'true' || process.argv.includes('--view-only'), root: o.root, stateDir, host, port, session: o.session, cwd: path.resolve(o.cwd || process.cwd()) }); }
+try { hatch = createHatch({ tmuxStatus: o['tmux-status'] === 'true', root: o.root, stateDir, host, port, session: o.session, cwd: path.resolve(o.cwd || process.cwd()) }); }
 catch (e) { fail(['EACCES', 'EROFS', 'EPERM', 'ENOENT'].includes(e.code) ? `cannot create the state dir ${stateDir} (${e.code}). Run hatch-server in a writable directory or pass --state DIR.` : e.message); }
 let actual;
 try { const r = await listenFromPort(hatch, port, { explicit: explicitPort }); actual = r.port; if (r.moved) console.log(`Port ${port} is in use (another Hatch?), so this instance uses ${actual} and saved it in ${path.join(stateDir, 'config.json')}; hatch commands run from here find it there.`); }
@@ -280,6 +273,5 @@ console.log(`\n  http://${shown}:${actual}/\n`);
 console.log('Log in with the token: `hatch-server token` prints it (paste it at /login), `hatch-server code` makes a one-time login code.');
 console.log(isLoopbackHost(host) ? `Listening on ${host} only: reachable from this machine, not from the network. Use --host 0.0.0.0 (or a Tailscale address) to allow other devices.`
   : `Listening on ${host === '0.0.0.0' || host === '::' ? 'all interfaces' : host} over plain HTTP: anyone on this network who learns the token can run commands on this box, and the token and login cookie can be read on the wire. Use --host 127.0.0.1 with Tailscale or an HTTPS reverse proxy (docs/SECURITY.md).`);
-if (hatch.viewOnly) console.log('VIEW-ONLY: this page mirrors the terminal and panels; it cannot type, run, read files or change anything.');
 if (o.root) console.log(`File access (browser, editor, downloads, uploads) is confined to ${path.resolve(o.root)}. Terminal, run and widget commands are NOT confined.`);
 console.log('Inside tmux, Claude can drive the page with `hatch` (see README). Ctrl+C stops the server; the tmux session keeps running.');

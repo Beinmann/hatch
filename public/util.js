@@ -11,4 +11,3 @@ export function el(tag, attrs = {}, ...kids) {
   return n;
 }
 
-export const isViewOnly = () => document.body.classList.contains('viewonly');

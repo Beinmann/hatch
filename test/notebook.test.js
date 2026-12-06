@@ -138,7 +138,7 @@ test('widget processes: one per window, driven by hatch.call, killed with the wi
     const mark = path.join(widgets, 'notebook-1', 'runner.py');
     await waitFor(() => procsOf(mark).length === 1);
     assert.equal(procsOf(path.join(widgets, 'notebook-2', 'runner.py')).length, 0, 'the other window has no kernel until it is used');
-    // a view-only style call with a newline is refused
+    // a call with a newline in the argument is refused
     assert.equal((await h.call('POST', '/api/call', { widget: 'notebook-1', source: 'kernel', arg: 'a\nb' })).status, 400);
     await h.call('POST', '/api/call', { widget: 'notebook-1', source: 'kernel', arg: JSON.stringify({ t: 'cells', cells: [{ id: 'q', type: 'code', source: '1' }] }) });
     await waitFor(() => fs.existsSync(path.join(widgets, 'notebook-1', 'data', 'notebook.json')));

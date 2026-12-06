@@ -1,7 +1,6 @@
 // The terminal: xterm.js on the tmux pty. Output arrives over SSE (base64), input and size go back by POST.
 // Reload re-attaches to the stream (the server replays its buffer); a dropped pty reconnects with backoff.
 import { Terminal } from './xterm.mjs';
-import { isViewOnly } from './util.js';
 import { FitAddon } from './addon-fit.mjs';
 import { Unicode11Addon } from './addon-unicode11.mjs';
 import { emojiWidthProvider } from './emoji-width.js';
@@ -57,7 +56,7 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
       const line = term.buffer.active.getLine(y - 1)?.translateToString(true) || '';
       const links = [];
       for (const m of line.matchAll(URLRE)) links.push({ range: { start: { x: m.index + 1, y }, end: { x: m.index + m[0].length, y } }, text: m[0], activate: (_e, t) => window.open(t, '_blank', 'noopener') });
-      for (const m of isViewOnly() ? [] : line.matchAll(FILEREF)) {
+      for (const m of line.matchAll(FILEREF)) {
         const full = m[0].slice(m[0].indexOf(m[1])); const at = m.index + m[0].indexOf(m[1]);
         links.push({ range: { start: { x: at + 1, y }, end: { x: at + full.length, y } }, text: full, activate: () => onOpenFile(m[1], Number(m[2])) });
       }
@@ -78,17 +77,15 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
   let queue = Promise.resolve(); // keystrokes must arrive in order
   let replaying = false; // xterm answers terminal queries found in old output; those answers must not reach the shell
 
-  let viewer = false;
-  const readOnly = () => viewer || isViewOnly();
   const send = (data) => {
-    if (closed || !opened || readOnly()) return;
+    if (closed || !opened) return;
     const epoch = inputEpoch; const signal = controller.signal;
-    queue = queue.then(() => { if (!closed && opened && !readOnly() && epoch === inputEpoch) return api('POST', `${base}/input`, { data }, { signal }); }).catch(() => {});
+    queue = queue.then(() => { if (!closed && opened && epoch === inputEpoch) return api('POST', `${base}/input`, { data }, { signal }); }).catch(() => {});
   };
   // Sticky Ctrl for touch keyboards: the next typed letter is sent as its control code (Ctrl+C = 0x03).
   let ctrl = false; let onCtrl = () => {};
   term.onData((d) => {
-    if (closed || !opened || replaying || readOnly()) return;
+    if (closed || !opened || replaying) return;
     // xterm also reports focus changes, mouse clicks and answers to terminal queries through onData; those are not keystrokes
     if (ctrl && d.length === 1) { const c = d.toUpperCase().charCodeAt(0); if (c >= 64 && c <= 95) d = String.fromCharCode(c - 64); ctrl = false; onCtrl(false); }
     send(d);
@@ -117,7 +114,7 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
   const pushSize = () => {
     if (closed) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (closed) return; try { fit.fit(); } catch { return; } if (!opened || readOnly()) return; api('POST', `${base}/resize`, { cols: term.cols, rows: term.rows }, { signal: controller.signal }).catch(() => {}); }, 80);
+    resizeTimer = setTimeout(() => { if (closed) return; try { fit.fit(); } catch { return; } if (!opened) return; api('POST', `${base}/resize`, { cols: term.cols, rows: term.rows }, { signal: controller.signal }).catch(() => {}); }, 80);
   };
   const observer = new ResizeObserver(pushSize); observer.observe(host);
 
@@ -132,10 +129,9 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
     onStatus('connecting');
     try {
       if (base === '/api/term') {
-        const info = await api('GET', base, undefined, { signal });
+        await api('GET', base, undefined, { signal });
         if (closed || attempt !== revision) return;
-        viewer = !!info.viewOnly;
-      } else if (!readOnly()) await api('POST', base, { cmd: initialCmd }, { signal });
+      } else await api('POST', base, { cmd: initialCmd }, { signal });
     } catch (e) {
       if (closed || attempt !== revision) return;
       onStatus('offline', e.message);
@@ -219,7 +215,7 @@ export function initTerminal({ host, api, toast, onCopy = () => {}, onBell = () 
     connect, focus: () => { if (!closed) term.focus(); },
     // term.paste wraps the text in bracketed-paste markers only when the program in the terminal asked for them
     // (Claude Code does; a plain bash may not and would echo the markers as garbage).
-    sendText: (text) => { if (!closed && opened && !readOnly()) term.paste(text); },
+    sendText: (text) => { if (!closed && opened) term.paste(text); },
     type: (text) => send(text), // raw keystrokes (saved commands: text plus Enter)
     fit: pushSize, term,
     setFontSize(delta) { if (closed) return; baseFont = Math.max(8, Math.min(32, baseFont + delta)); onFontSize(baseFont); applyFont(); },

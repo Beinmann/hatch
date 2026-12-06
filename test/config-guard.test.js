@@ -18,10 +18,10 @@ test('repairs only port and host, keeps hand edits and the token, logs a warning
   const h = await startHatch({ configGuard: fast });
   try {
     const token = cfgOf(h).token;
-    edit(h, (c) => ({ ...c, port: 1, host: '10.9.9.9', viewToken: 'v'.repeat(20), allowedHosts: ['box.example'], custom: { a: 1 } }));
+    edit(h, (c) => ({ ...c, port: 1, host: '10.9.9.9', editor: 'ed', allowedHosts: ['box.example'], custom: { a: 1 } }));
     assert.ok(await until(() => cfgOf(h).port === h.port), 'port restored');
     const c = cfgOf(h);
-    assert.equal(c.host, '127.0.0.1'); assert.equal(c.token, token); assert.equal(c.viewToken, 'v'.repeat(20));
+    assert.equal(c.host, '127.0.0.1'); assert.equal(c.token, token); assert.equal(c.editor, 'ed');
     assert.deepEqual(c.allowedHosts, ['box.example']); assert.deepEqual(c.custom, { a: 1 });
     assert.match(logOf(h), /WARNING config guard: .*restored port and host only/);
   } finally { await h.close(); }

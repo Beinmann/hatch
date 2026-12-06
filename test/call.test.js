@@ -25,7 +25,7 @@ test('hatch.call: runs an exec source once with the argument in $HATCH_ARG; {{wi
   } finally { await h.close(); }
 });
 
-test('hatch.call: bad arguments, unknown or non-exec sources and view-only links are refused with a reason', async () => {
+test('hatch.call: bad arguments, unknown or non-exec sources are refused with a reason', async () => {
   const h = await startHatch();
   try {
     await h.call('PUT', '/api/widgets/callw', widgetMeta([
@@ -41,11 +41,6 @@ test('hatch.call: bad arguments, unknown or non-exec sources and view-only links
     assert.equal((await h.call('POST', '/api/call', { widget: 'callw' })).status, 400);
     const t = await h.call('POST', '/api/call', { widget: 'callw', source: 'tail' });
     assert.equal(t.status, 400); assert.match(t.data.error, /only runs exec sources/);
-    // a view token may watch but must not run commands that change things
-    const file = path.join(h.stateDir, 'config.json'); const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    config.viewToken = 'viewer-token-for-call-check'; fs.writeFileSync(file, JSON.stringify(config));
-    const view = await fetch(`${h.base}/api/call`, { method: 'POST', headers: { 'x-token': 'viewer-token-for-call-check', 'content-type': 'application/json' }, body: JSON.stringify({ widget: 'callw', source: 'echo' }) });
-    assert.equal(view.status, 403);
   } finally { await h.close(); }
 });
 

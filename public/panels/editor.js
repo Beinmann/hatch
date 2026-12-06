@@ -1,5 +1,5 @@
 // editor panel: a plain textarea over a text file. Ctrl+S saves; saving refuses if the file changed on disk meanwhile.
-import { el, isViewOnly } from '../util.js';
+import { el } from '../util.js';
 import { renderMarkdown } from '../md.js';
 
 // Preview kinds by file extension: markdown renders, JSON is pretty-printed, CSV/TSV becomes a table.
@@ -18,7 +18,6 @@ function parseCsv(text, delim) { // handles quoted fields, doubled quotes and ne
 
 export default {
   create(panel, ctx) {
-    if (isViewOnly()) return { el: el('div', { class: 'muted pad' }, 'File contents are unavailable in view-only mode.'), update() {}, destroy() {} };
     const path = () => panel.props.path;
     const ta = el('textarea', { spellcheck: 'false', class: 'editarea', 'aria-label': 'File contents' });
     const status = el('span', { class: 'muted small' }, 'loading...');

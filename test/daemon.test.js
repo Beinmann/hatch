@@ -58,7 +58,8 @@ test('serve asks on a terminal: no declines with a non-zero code and creates not
   ask('y'); assert.ok(isValidStateDir(target));
 });
 test('startup overrides retain unrelated saved options and handle equals flags', () => {
-  assert.deepEqual(mergeOptions(['--root','/srv/project','--port','7070','--view-only'],['--port=7080','--view-only=false']),['--root','/srv/project','--port=7080','--view-only=false']);
+  assert.deepEqual(mergeOptions(['--root','/srv/project','--port','7070','--tmux-status'],['--port=7080']),['--root','/srv/project','--tmux-status','--port=7080']);
+  assert.deepEqual(mergeOptions(['--port','7070','--view-only'],[]),['--port','7070'], 'a saved --view-only (removed feature) is dropped');
   assert.deepEqual(mergeOptions(['--host=127.0.0.1','--tmux-status'],[]),['--host=127.0.0.1','--tmux-status']);
 });
 test('concurrent starts share one daemon; restart retains root, cwd and host; stale PID cannot stop another project', async () => {

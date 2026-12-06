@@ -1,6 +1,6 @@
 // Safety net for config.json: `hatch` finds the server through the port in <state>/config.json. If something else rewrites that file
 // with another port (the case server.lock now prevents), the CLI points at a dead port. This watchdog polls the file and repairs
-// ONLY `port` and `host` by read-modify-write, so hand edits (allowedHosts, viewToken, ...) survive. It acts only while server.lock
+// ONLY `port` and `host` by read-modify-write, so hand edits (allowedHosts, editor, ...) survive. It acts only while server.lock
 // names this process, backs off when repairs keep repeating (another writer is fighting us), and never invents a token: a missing
 // or unparseable config.json is logged once and left alone (the server's startup repair owns that case).
 import fs from 'node:fs';

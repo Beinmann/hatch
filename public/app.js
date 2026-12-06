@@ -2,7 +2,7 @@
 import { closePanel, safely } from './close-path.js';
 import { isTouchFirst, uploadPicked } from './phone-upload.js';
 import { restarted } from './restart.js';
-import { el, isViewOnly } from './util.js';
+import { el } from './util.js';
 import { initTerminal } from './terminal.js';
 import { createClipboardBridge } from './clipboard-bridge.js';
 import { createWindows } from './windows.js';
@@ -29,7 +29,6 @@ import { DEFAULT_LEADER, REPEAT_MS, parseChord, chordMatches, leaderAction, isEn
 const $ = (id) => document.getElementById(id);
 
 async function api(method, url, body, { signal } = {}) {
-  if (isViewOnly() && !['GET', 'HEAD'].includes(method) && !(method === 'POST' && ['/api/sub', '/api/clientlog'].includes(url))) throw new Error('This link is view-only; use the full URL to make changes');
   // windows created from this page open in the workspace being shown
   if (method === 'POST' && url === '/api/panels' && body && body.ws === undefined && window.hatchApp?.wm.current() !== 'main') body = { ...body, ws: window.hatchApp.wm.current() };
   const res = await fetch(url, { method, signal, headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -112,7 +111,6 @@ function updateAllWidgets() {
   api('POST', '/api/warnings/update-widgets', {}).then((r) => { toast(r.updated.length ? `Updated: ${r.updated.join(', ')}` : 'Nothing to update', 'info', 2500); return loadBell(); }).catch((e) => toast(e.message, 'bad'));
 }
 function loadBell() {
-  if (document.body.classList.contains('viewonly')) return Promise.resolve();
   return api('GET', '/api/warnings').then((r) => { bellList = Array.isArray(r.warnings) ? r.warnings : []; paintBell(); }).catch(() => {});
 }
 $('bell').addEventListener('click', () => { const open = $('bellpop').hidden; $('bellpop').hidden = !open; $('bell').setAttribute('aria-expanded', String(open)); if (open) loadBell(); });
@@ -323,11 +321,10 @@ function connectEvents() {
     const s = JSON.parse(e.data);
     if (restarted(bootId, s.info.bootId)) { reloadAfterRestart(); return; }
     bootId = s.info.bootId ?? bootId;
-    document.body.classList.toggle('viewonly', !!s.info.viewOnly);
     pendingAsks.length = 0; pendingAsks.push(...(s.asks || []));
     for (const id of askDrafts.keys()) if (!pendingAsks.some((question) => question.id === id)) askDrafts.delete(id);
     showAsk();
-    gotSnapshot = true; if (s.info.viewOnly) { document.body.classList.add('viewonly'); } loadCustom(s.info.custom); info = s.info; loadBell(); $('session').textContent = `tmux: ${s.info.session}`;
+    gotSnapshot = true; loadCustom(s.info.custom); info = s.info; loadBell(); $('session').textContent = `tmux: ${s.info.session}`;
     setBackgrounds(s.backgrounds || {}); setWorkspaces(s.workspaces || [{ name: 'main', id: 'main' }]); presenceCounts = s.presence || {}; paintPresence(); applyTransparency(s.transparency); applyWinTransparency(s.windowTransparency); presenter = { ...presenter, ...(s.presenter || { on: false }) }; applyPresenter(); fxs = { ...(s.fxs || (s.fx?.effect ? { main: s.fx } : {})) }; applyFx();
     widgets.clear(); for (const w of s.widgets) widgets.set(w.name, w);
     progressState = s.progress; for (const f of progressListeners) f(progressState);
@@ -371,7 +368,7 @@ function showAsk() {
   if (!a) return term.focus();
   $('askq').textContent = a.question;
   const answer = async (v) => {
-    if (isViewOnly() || answeringAsks.has(a.id)) return;
+    if (answeringAsks.has(a.id)) return;
     answeringAsks.add(a.id); controls();
     try { await api('POST', `/api/ask/${a.id}/answer`, { answer: v }); dropAsk(a.id); }
     catch (e) { if (pendingAsks.some((question) => question.id === a.id)) toast(e.message, 'bad'); }
@@ -381,10 +378,10 @@ function showAsk() {
   txt.oninput = () => askDrafts.set(a.id, txt.value);
   $('askbtns').replaceChildren(...a.choices.map((c) => el('button', { type: 'button', onclick: () => answer(c) }, c)),
     ...(a.freeText ? [el('button', { type: 'button', onclick: () => answer(txt.value) }, 'Send')] : []));
-  function controls() { const disabled = isViewOnly() || answeringAsks.has(a.id); txt.disabled = disabled; for (const button of $('askbtns').querySelectorAll('button')) button.disabled = disabled; }
+  function controls() { const disabled = answeringAsks.has(a.id); txt.disabled = disabled; for (const button of $('askbtns').querySelectorAll('button')) button.disabled = disabled; }
   controls();
   txt.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') answer(txt.value); };
-  if (!isViewOnly()) (a.freeText ? txt : $('askbtns').firstChild)?.focus();
+  (a.freeText ? txt : $('askbtns').firstChild)?.focus();
 }
 const dropAsk = (id) => { const i = pendingAsks.findIndex((a) => a.id === id); if (i >= 0) { pendingAsks.splice(i, 1); askDrafts.delete(id); if (i === 0) showAsk(); } };
 
@@ -531,7 +528,6 @@ async function uploadFile(file) {
 // Only intercept when an image is present: text paste must keep going to xterm. Uses the paste EVENT, which also
 // works on plain http (navigator.clipboard.read needs a secure context).
 document.addEventListener('paste', (e) => {
-  if (isViewOnly()) return;
   const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
   const items = files.length ? files : [...(e.clipboardData?.items || [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
   if (!items.length) {
@@ -547,16 +543,15 @@ document.addEventListener('paste', (e) => {
 }, true);
 // Phones: a picker button (shown only on touch-first devices). Same functions as paste and drop, so same limits and result handling.
 $('uploadbtn').hidden = !isTouchFirst(window.matchMedia?.bind(window));
-$('uploadbtn').addEventListener('click', () => { if (isViewOnly()) return toast('This link is view-only', 'warn'); $('uploadinput').click(); });
+$('uploadbtn').addEventListener('click', () => { $('uploadinput').click(); });
 $('uploadinput').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; uploadPicked(files, { uploadImage, uploadFile }); }); // reset: the same file can be picked twice
 const wrap = $('termwrap');
 let dragDepth = 0;
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-wrap.addEventListener('dragenter', (e) => { if (!isViewOnly() && hasFiles(e)) { dragDepth++; $('dropmsg').hidden = false; } });
+wrap.addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; $('dropmsg').hidden = false; } });
 wrap.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('dropmsg').hidden = true; } });
 wrap.addEventListener('dragover', (e) => { if (hasFiles(e) || [...(e.dataTransfer?.types || [])].includes('application/x-hatch-path')) e.preventDefault(); });
 wrap.addEventListener('drop', (e) => {
-  if (isViewOnly()) { e.preventDefault(); return; }
   const dragged = e.dataTransfer?.getData('application/x-hatch-path'); // a file row dragged from the files window
   if (dragged) { e.preventDefault(); dragDepth = 0; $('dropmsg').hidden = true; typePath(dragged); term.focus(); return; }
   if (!hasFiles(e)) return;
@@ -642,7 +637,7 @@ let routed = false;
 async function routeTo(n, { initial = false } = {}) {
   if (wsList.some((w) => w.name === n)) { showWorkspace(n); return true; }
   const fallback = wsList.some((w) => w.name === store.get('ws', 'main')) ? store.get('ws', 'main') : 'main';
-  if (n && /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(n) && !isViewOnly()) {
+  if (n && /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(n)) {
     const go = await askBox({ title: `There is no workspace named ${n}`, text: 'Create it? It starts empty, with its own terminal.', ok: 'Create' });
     if (go) { try { await createWs(n); showWorkspace(n); return true; } catch (e) { toast(e.message, 'bad'); } }
   } else if (n) toast(`There is no workspace named ${n}`, 'warn', 4000);
@@ -657,7 +652,7 @@ addEventListener('hashchange', () => { if (routed && hashName() !== wm.current()
 async function createWs(name) { const w = await api('POST', '/api/workspaces', { name }); if (!wsList.some((x) => x.name === w.name)) setWorkspaces([...wsList, w]); return w; }
 // tell the server which workspace this tab shows: another tab on the same one gets a notice (no locking, both stay live)
 let reported = null;
-function reportPresence() { const ws = wm.current(); if (!routed || isViewOnly() || reported === `${cid}:${ws}:${gotSnapshot}`) return; reported = `${cid}:${ws}:${gotSnapshot}`; api('POST', '/api/presence', { cid, ws }).catch(() => { reported = null; }); }
+function reportPresence() { const ws = wm.current(); if (!routed || reported === `${cid}:${ws}:${gotSnapshot}`) return; reported = `${cid}:${ws}:${gotSnapshot}`; api('POST', '/api/presence', { cid, ws }).catch(() => { reported = null; }); }
 let noticeDismissed = null;
 function paintPresence() {
   const n = $('wsnotice'); if (!n) return;
@@ -686,7 +681,6 @@ function askBox({ title, text = '', ok = 'OK', input = null, match = null, dange
 }
 // asks for a transparency percent (or "default" when allowDefault) in a box and hands the validated value to save()
 async function askTransparency(title, text, save, allowDefault = false) {
-  if (isViewOnly()) return;
   const raw = await askBox({ title, text, ok: 'Set', input: { placeholder: allowDefault ? '0-100 or default' : '0-100' } });
   if (raw === null) return;
   const v = allowDefault && raw === 'default' ? 'default' : Number(raw);
@@ -694,7 +688,6 @@ async function askTransparency(title, text, save, allowDefault = false) {
   try { await save(v); } catch (e) { toast(e.message, 'bad'); }
 }
 async function newWorkspace() {
-  if (isViewOnly()) return;
   const n = await askBox({ title: 'New workspace', text: 'Letters, digits, - and _ (up to 32). It gets its own terminal, windows and background.', ok: 'Create', input: { placeholder: 'name' } });
   if (!n) return;
   try { await createWs(n); switchWs(n); } catch (e) { toast(e.message, 'bad'); }
@@ -758,7 +751,6 @@ addEventListener('keydown', (e) => {
   if (!termKey && !prefix) return;
   const a = document.activeElement;
   if (prefix && (isTextTarget(a) || isTextTarget(e.target) || a?.closest?.('#term, #palette') || !a?.closest?.('.win'))) return;
-  if (isViewOnly()) return;
   e.preventDefault(); e.stopPropagation();
   if (palette.isOpen()) palette.close();
   wm.blur(); term.focus();
@@ -766,7 +758,7 @@ addEventListener('keydown', (e) => {
 }, true);
 addEventListener('keydown', (e) => {
   // Ctrl+Alt+P opens the palette from anywhere, the terminal included (plain Ctrl+P goes to the terminal). Inside the palette Ctrl+P moves up.
-  if (isPaletteKey(e) && !e.isComposing && !e.target.closest?.('#palette')) { e.preventDefault(); e.stopPropagation(); if (!isViewOnly()) palette.open(); return; }
+  if (isPaletteKey(e) && !e.isComposing && !e.target.closest?.('#palette')) { e.preventDefault(); e.stopPropagation(); palette.open(); return; }
   if (!(e.ctrlKey && e.shiftKey)) return;
   if (e.code === 'KeyG') { if (!PROGRESS_UI) return; e.preventDefault(); toggleProgress(); }
   else if (e.code === 'KeyZ') { e.preventDefault(); toggleZen(); }
@@ -822,7 +814,6 @@ function leaderKey(e) {
   const a = leaderAction(e);
   if (a?.action === 'ignore') return;
   if (!a || a.action === 'cancel') return leaderDisarm();
-  const ro = isViewOnly();
   switch (a.action) {
     case 'focus': wm.focusDirection(a.dir, $('term'), () => term.focus()); break;
     case 'number': {
@@ -832,17 +823,17 @@ function leaderKey(e) {
     }
     case 'next': wm.focusNext(); break;
     case 'terminal': wm.blur(); term.focus(); break;
-    case 'close': if (!ro) wm.dismiss(); break; // no confirmation; the trash window can bring it back (unsaved editor or note changes still ask)
-    case 'minimize': if (!ro) wm.dismiss(true); break;
-    case 'desktop': if (!ro && wm.showDesktop() === 'none') toast('No windows to minimize', 'info', 1500); break;
-    case 'dock': if (ro) break; return leaderDock();
+    case 'close': wm.dismiss(); break; // no confirmation; the trash window can bring it back (unsaved editor or note changes still ask)
+    case 'minimize': wm.dismiss(true); break;
+    case 'desktop': if (wm.showDesktop() === 'none') toast('No windows to minimize', 'info', 1500); break;
+    case 'dock': return leaderDock();
     case 'toggledock': toggleDock(); break;
-    case 'place': if (!ro) toastPlace(wm.togglePlacement()); break;
-    case 'move': if (!ro) wm.moveFocused(a.dir); break;
-    case 'nudge': if (!ro) wm.moveFocused(a.dir, a.step); break;
-    case 'resize': if (!ro) wm.resizeFocused(a.dir); break;
+    case 'place': toastPlace(wm.togglePlacement()); break;
+    case 'move': wm.moveFocused(a.dir); break;
+    case 'nudge': wm.moveFocused(a.dir, a.step); break;
+    case 'resize': wm.resizeFocused(a.dir); break;
     case 'opacity': {
-      const cur = ro ? null : wm.focusedTransparency();
+      const cur = wm.focusedTransparency();
       if (cur === null) break;
       const raw = window.prompt('Transparency of this window, 0-100 (0 = not transparent; above 80 is capped at 80)', String(cur));
       if (raw === null) break;
@@ -854,8 +845,8 @@ function leaderKey(e) {
     }
     case 'reload': leaderDisarm(); location.reload(); return; // Ctrl+R belongs to the terminal; state (windows, dock) is on the server or in localStorage, unsaved edits still ask via beforeunload
     case 'maximize': wm.toggleMaximize(); break;
-    case 'tile': if (!ro) tileWindows().catch((x) => toast(x.message, 'bad')); break;
-    case 'palette': if (!ro) palette.open(); break;
+    case 'tile': tileWindows().catch((x) => toast(x.message, 'bad')); break;
+    case 'palette': palette.open(); break;
     case 'wsnext': case 'wsprev': { const names = wsNames(); const i = names.indexOf(wm.current()); const n = names[(i + (a.action === 'wsnext' ? 1 : names.length - 1)) % names.length]; if (n) switchWs(n); break; }
     case 'wsjump': leader.ws = true; numbering = true; paintWorkspaces(); leaderHint.textContent = 'workspace number 1-9 (Esc cancels)'; clearTimeout(leader.timer); leader.timer = setTimeout(leaderDisarm, 3000); return;
   }
@@ -875,7 +866,7 @@ addEventListener('blur', () => { if (leader.armed) leaderDisarm(); }); // switch
 // Only a digit with a window of that number is taken; every other Ctrl combo (Ctrl+C ...) goes on to the terminal untouched.
 // Browsers may reserve Ctrl+digit for tab switching (Firefox, Chrome on Linux/Windows); preventDefault is best effort there.
 addEventListener('keydown', (e) => {
-  if (e.isComposing || leader.armed || isViewOnly()) return;
+  if (e.isComposing || leader.armed) return;
   if (chordMatches(leaderChord, e)) return;
   if (wm.promptKey(e) === 'handled') { e.preventDefault(); e.stopPropagation(); return; } // the Ctrl+N sub-number prompt of a folder
   if (isNumberChordZero(e)) { e.preventDefault(); e.stopPropagation(); wm.blur(); term.focus(); return; } // Ctrl+0: the terminal
@@ -993,7 +984,7 @@ const palette = createPalette({
       catch (e) { return [{ label: `= ?`, hint: e.message, dynamic: true, run: () => {} }]; }
     }
     // "?sentence": Claude turns it into hatch commands, which are shown for confirmation before anything runs (only the sentence is sent)
-    if (q.startsWith('?') && q.trim().length > 1 && !isViewOnly()) return [{ label: `Ask Claude: ${q.slice(1).trim()}`, hint: 'Enter sends this sentence to Claude; you confirm before anything runs', dynamic: true, run: () => askClaude(q.slice(1).trim()) }];
+    if (q.startsWith('?') && q.trim().length > 1) return [{ label: `Ask Claude: ${q.slice(1).trim()}`, hint: 'Enter sends this sentence to Claude; you confirm before anything runs', dynamic: true, run: () => askClaude(q.slice(1).trim()) }];
     if (q.startsWith('!') && q.trim().length > 1) return [{ label: `Run in a window: ${q.slice(1).trim()}`, hint: 'shell command', dynamic: true, run: () => runShell(q.slice(1).trim()) }];
     // "/name" opens a file in an editor window (VS Code Ctrl+P); "@name" types an @path mention (Claude Code) into the terminal
     if ((q.startsWith('/') || q.startsWith('@')) && q.length > 1 && fileCache) {
@@ -1130,7 +1121,7 @@ const limitsUi = initLimits({ el, api, toast, node: $('limits') });
 const setUsageShown = (on) => { limitsUi.setEnabled(on); $('optUsage').checked = on; };
 $('optUsage').addEventListener('change', (e) => { store.set('showUsage', e.target.checked); limitsUi.setEnabled(e.target.checked); });
 limitsUi.setEnabled(store.get('showUsage', true)); $('optUsage').checked = store.get('showUsage', true);
-if (!isViewOnly()) limitsUi.start();
+limitsUi.start();
 
 // ---- more-options menu (header, right): Commands, Progress, Settings and workspace management ----
 const moreActions = {
@@ -1138,7 +1129,7 @@ const moreActions = {
   'ws-new': () => newWorkspace(), 'ws-rename': () => renameWorkspace(), 'ws-switch': () => pickWorkspace((n) => switchWs(n), { exclude: [wm.current()] }),
 };
 function paintMoreMenu() {
-  const items = moreMenuItems({ workspaces: wsNames().length, viewOnly: isViewOnly(), progress: PROGRESS_UI });
+  const items = moreMenuItems({ workspaces: wsNames().length, progress: PROGRESS_UI });
   $('moremenu').replaceChildren(...items.map((it) => {
     if (!it) return el('hr', { role: 'separator' });
     const b = el('button', { type: 'button', role: 'menuitem', id: it.id, tabindex: '-1', onclick: () => { closeMore(); moreActions[it.action](); } }, el('span', {}, it.label), it.hint ? el('span', { class: 'kbd' }, it.hint) : '');

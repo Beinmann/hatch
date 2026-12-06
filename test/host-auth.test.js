@@ -70,13 +70,11 @@ test('hosted sub-resources: served by the secret path without a cookie, read-onl
   } finally { await h.close(); }
 });
 
-test('hosted pages: a view-only link may still read them (unchanged); a page above the size limit is refused', async () => {
+test('hosted pages: a page above the size limit is refused', async () => {
   const { s } = site(); const h = await startHatch();
   try {
     const r = (await h.call('POST', '/api/host', { file: path.join(s, 'page.html') })).data;
-    const view = 'v'.repeat(32); const cfgFile = path.join(h.stateDir, 'config.json');
-    fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), viewToken: view }));
-    assert.equal((await fetch(h.base + r.path, { headers: { 'x-token': view } })).status, 200);
+    assert.equal((await fetch(h.base + r.path, { headers: { 'x-token': h.hatch.token } })).status, 200);
     const big = path.join(s, 'big.html'); fs.writeFileSync(big, Buffer.alloc(9 * 1024 * 1024, 32));
     const rb = (await h.call('POST', '/api/host', { file: big })).data; assert.equal((await fetch(h.base + rb.path, { headers: { 'x-token': h.hatch.token } })).status, 413);
   } finally { await h.close(); }

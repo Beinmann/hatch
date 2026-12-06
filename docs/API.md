@@ -10,7 +10,7 @@ unless noted. Errors are `{ "error": "message" }` with a meaningful status (400 
 `GET /api/events?cid=ID` is one SSE stream. First event `snapshot` (`panels`, `progress`, `widgets`, `warnings`, `asks`,
 `info`), then `panel` (`created|updated|removed`), `progress`, `widget`, `warning`, `notify`, `ask`, `ask-done`, `copy`,
 `source` (widget data). `POST /api/sub {cid, widget, source, on?}` subscribes a widget source to that stream.
-`POST /api/call {widget, source, arg?}` on a `proc` source writes the one-line string `arg` (up to 4 MiB) to the widget's long-lived process and answers `{value:{ok:true}}` (the process starts if needed; its stdout lines arrive as `source` events `{line}`, its end as `{exit}`; full token only, 403 on `/api/sub` for a view-only link). On an `exec` source it runs it once and answers `{value}` (same shape as a subscription value); `arg` becomes `$HATCH_ARG` and must be a file-name-like word (400 otherwise). Full token only, at most 4 at a time (429).
+`POST /api/call {widget, source, arg?}` on a `proc` source writes the one-line string `arg` (up to 4 MiB) to the widget's long-lived process and answers `{value:{ok:true}}` (the process starts if needed; its stdout lines arrive as `source` events `{line}`, its end as `{exit}`). On an `exec` source it runs it once and answers `{value}` (same shape as a subscription value); `arg` becomes `$HATCH_ARG` and must be a file-name-like word (400 otherwise). Full token only, at most 4 at a time (429).
 
 Event, terminal and run connections use the same bounded delivery: a backpressured connection queues at most 2 MiB of follow-up events. Overflow or thirty seconds without
 a drain closes that stream; the browser reconnects and receives a fresh snapshot. Healthy connections continue
@@ -49,7 +49,7 @@ repair the file or use PUT to replace it. Removing the file clears the checklist
 
 ## Files and images
 
-`POST /api/host` `{file}` (absolute path; returns `{id, path, opened}`: the `/host/ID/NAME` path that `hatch host` turns into a URL after its confirmation prompt; optional `ws` (only tabs showing that workspace) and `open: false` (no event); `opened` counts the full-access event streams that got an `open-hosted` event `{path, id}` (view-only streams never do; the browser opens `location.origin + path`, one tab per browser, with a click-to-open toast when pop-ups are blocked) (the API itself does not ask). `GET|HEAD /host/ID/...` serves that file's folder read-only to a logged-in browser (session cookie or token; 401 otherwise), always with the sandbox CSP; an HTML page gets `<base href="/host-r/SECRET/ID/">` with a fresh per-load secret, and `GET|HEAD /host-r/SECRET/ID/...` serves the same folder without a cookie while the secret lives (10 minutes idle, 2 hours at most, ended by un-hosting or rotating the token; `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, CORS `*`; 404 for a wrong, expired or other page's secret), `GET /api/host` (hosted pages: `[{id, dir, entry, path}]`), `DELETE /api/host/ID` (stop hosting one; 404 for an unknown id) and `DELETE /api/host` (stop all; `{ok, stopped}`), all three full token only, `POST /api/upload` (raw image body), `GET /api/file?path=` (images only), `GET /api/fs/list|read|resolve|download`,
+`POST /api/host` `{file}` (absolute path; returns `{id, path, opened}`: the `/host/ID/NAME` path that `hatch host` turns into a URL after its confirmation prompt; optional `ws` (only tabs showing that workspace) and `open: false` (no event); `opened` counts the full-access event streams that got an `open-hosted` event `{path, id}` (the browser opens `location.origin + path`, one tab per browser, with a click-to-open toast when pop-ups are blocked) (the API itself does not ask). `GET|HEAD /host/ID/...` serves that file's folder read-only to a logged-in browser (session cookie or token; 401 otherwise), always with the sandbox CSP; an HTML page gets `<base href="/host-r/SECRET/ID/">` with a fresh per-load secret, and `GET|HEAD /host-r/SECRET/ID/...` serves the same folder without a cookie while the secret lives (10 minutes idle, 2 hours at most, ended by un-hosting or rotating the token; `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, CORS `*`; 404 for a wrong, expired or other page's secret), `GET /api/host` (hosted pages: `[{id, dir, entry, path}]`), `DELETE /api/host/ID` (stop hosting one; 404 for an unknown id) and `DELETE /api/host` (stop all; `{ok, stopped}`), all three full token only, `POST /api/upload` (raw image body), `GET /api/file?path=` (images only), `GET /api/fs/list|read|resolve|download`,
 `PUT /api/fs/write {path,text,mtime}`, `POST /api/fs/mkdir|newfile|rename|delete|upload` (upload: raw body, `?dir=&name=`).
 All confined by `hatch-server serve --root DIR` when given. File reads return a numeric `mtime`; pass it unchanged
 when saving to refuse changed or deleted files (409). Omit `mtime` for an unconditional write or explicit file creation.
@@ -99,11 +99,6 @@ the events carry `workspaces`, `presence` (`{counts}`), `activity` (`{terminal}`
 
 `GET|PUT /api/bookmarks`.
 
-Watch-only access permits existing `/api/runs/ID/stream` and `/api/pterm/NAME/stream` connections, but not
-run listing, new commands, terminal input, filesystem or git APIs. Revoking a view token closes these streams
-along with the main terminal and events streams. `GET /api/term` includes `viewOnly` so clients can suppress
-input and resize before their first events snapshot.
-
 ## Proxy
 
 `/proxy/PORT/path` forwards (HTTP and WebSocket upgrade) to `127.0.0.1:PORT` on the box; needs the token.
@@ -145,5 +140,5 @@ Effects are per workspace: `GET /api/fx?ws=NAME` and a `ws` field in the `POST` 
 
 - `GET /api/auth/sessions` lists `[{id, created, lastSeen, expires, hint}]` (`id` is the first 8 characters of the stored hash; ids are never returned); `DELETE /api/auth/sessions/ID` ends one (at least 4 characters of `id`; 404 unknown, 400 ambiguous or too short) and `DELETE /api/auth/sessions` ends all (`{ended}`).
 - `POST /api/auth/once` makes a one-time login code: `{code, expiresInSec}` (`code` looks like `ABCD-EFGH`; typed into the login page, case, spaces and dashes ignored; 5 minutes, single use). Only one is pending: a new code replaces the old one. Five wrong attempts in total (any address) cancel it. `DELETE /api/auth/once` cancels the pending code (`{revoked: 0|1}`).
-- `POST /api/auth/panic` does what rotate-token does and also removes `viewToken` from `config.json` and drops a pending one-time code; answers `{ended, links, view}` (no token in the answer).
+- `POST /api/auth/panic` does what rotate-token does and also removes any leftover `viewToken` (from the removed watch-only feature) from `config.json` and drops a pending one-time code; answers `{ended, links, view}` (no token in the answer).
 - `POST /api/auth/rotate-token` writes a new token to `config.json` (mode 0600), ends every session, code and hosted-page secret, and answers `{token, ended}`; the new token is shown only in this response.

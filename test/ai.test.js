@@ -108,7 +108,7 @@ test('commit-message: staged diff and recent subjects go to the model; the reply
   } finally { await h.close(); }
 });
 
-test('AI gating: off switch, limits gate and view-only links all refuse before any model call', async () => {
+test('AI gating: off switch, and limits gate refuse before any model call', async () => {
   const d = repo(); fs.writeFileSync(path.join(d, 'a.txt'), 'two\n'); const f = fakeClaude('Msg');
   let percent = 99;
   const h = await startHatch({ cwd: d, limitsProbe: async () => ({ fiveHour: { label: '5-hour', percent, resetsAt: null } }) });
@@ -119,9 +119,6 @@ test('AI gating: off switch, limits gate and view-only links all refuse before a
       const cfg = path.join(h.stateDir, 'config.json'); const c = JSON.parse(fs.readFileSync(cfg, 'utf8'));
       fs.writeFileSync(cfg, JSON.stringify({ ...c, ai: { enabled: false } }));
       r = await h.call('POST', '/api/ai/commit-message', {}); assert.equal(r.status, 403); assert.match(r.data.error, /switched off/);
-      fs.writeFileSync(cfg, JSON.stringify({ ...c, viewToken: 'viewer-token-for-ai-check' }));
-      const view = await fetch(`${h.base}/api/ai/commit-message`, { method: 'POST', headers: { 'x-token': 'viewer-token-for-ai-check', 'content-type': 'application/json' }, body: '{}' });
-      assert.equal(view.status, 403);
       assert.equal(f.calls(), 0);
     });
   } finally { await h.close(); }

@@ -1,12 +1,11 @@
 // git window (Magit-lite): branch, changed files with a checkbox for "staged", click a file for its diff, commit box.
-import { el, isViewOnly } from '../util.js';
+import { el } from '../util.js';
 
 const LABEL = { M: 'modified', A: 'added', D: 'deleted', R: 'renamed', C: 'copied', U: 'conflict', '?': 'new', T: 'type' };
 const q = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
 
 export default {
   create(panel, ctx) {
-    if (isViewOnly()) return { el: el('div', { class: 'muted pad' }, 'Git status and actions are unavailable in view-only mode.'), update() {}, destroy() {} };
     const dir = () => panel.props.dir || ctx.cwd();
     const head = el('div', { class: 'cap', style: 'display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line)' });
     const list = el('ul', { class: 'flist', style: 'flex:1;overflow:auto' });

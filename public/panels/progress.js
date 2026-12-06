@@ -120,11 +120,11 @@ export default {
         const prefix = [];
         if (s.group && s.group !== group) prefix.push(el('div', { class: 'step-group' }, s.group));
         group = s.group || null;
-        const select = el('select', { 'aria-label': `Status for ${s.title}`, disabled: document.body.classList.contains('viewonly'), onchange: async () => {
+        const select = el('select', { 'aria-label': `Status for ${s.title}`, onchange: async () => {
           select.disabled = true;
           try { await ctx.api('PATCH', `/api/progress/steps/${encodeURIComponent(s.id)}${q}`, { status: select.value }); }
           catch (e) { ctx.toast(e.message, 'bad'); select.value = s.status; }
-          finally { select.disabled = document.body.classList.contains('viewonly'); }
+          finally { select.disabled = false; }
         } }, ...statuses.map((status) => el('option', { value: status, selected: s.status === status }, status)));
         const row = el('details', { class: `journey-step ${s.status}`, open: expanded.has(s.id) || (!expanded.has(`closed:${s.id}`) && ['running', 'blocked'].includes(s.status)) },
           el('summary', {}, el('span', { class: 'step-marker', 'aria-hidden': 'true' }, s.status === 'done' ? '✓' : s.status === 'blocked' ? '!' : s.status === 'skipped' ? '–' : i + 1), el('span', { class: 'step-title' }, s.title), el('span', { class: `st ${s.status}` }, s.status)),

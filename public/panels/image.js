@@ -1,5 +1,5 @@
 // An image is a usable terminal artifact: fit, inspect at actual size, zoom without clipping, and reuse its path.
-import { el, isViewOnly } from '../util.js';
+import { el } from '../util.js';
 import { copyText } from '../terminal.js';
 
 const urlFor = (src) => (src.startsWith('/') ? `/api/file?path=${encodeURIComponent(src)}` : `/files/uploads/${encodeURIComponent(src)}`);
@@ -22,7 +22,7 @@ export default {
       action('Actual size', () => setZoom(1))));
     const root = el('div', { class: 'imgview', tabindex: '-1' }, stage, error,
       el('div', { class: 'cap image-cap' }, name, dimensions, zoom,
-        el('button', { type: 'button', title: 'Paste this image path into the terminal', hidden: isViewOnly(), onclick: () => { ctx.typePath(sourcePath()); ctx.term.focus(); } }, 'Use path'), menu));
+        el('button', { type: 'button', title: 'Paste this image path into the terminal', onclick: () => { ctx.typePath(sourcePath()); ctx.term.focus(); } }, 'Use path'), menu));
 
     function setZoom(value, pointer) {
       if (!img.naturalWidth || !stage.clientWidth) return;
@@ -52,14 +52,7 @@ export default {
     const show = (p) => {
       const changed = p.props.src !== panel.props.src; panel = p;
       name.textContent = p.props.src.split('/').pop(); name.title = sourcePath(); img.alt = p.title;
-      if (changed || !img.getAttribute('src')) { zoom.disabled = true; dimensions.textContent = ''; error.hidden = true; canvas.style.width = canvas.style.height = ''; img.style.width = img.style.height = ''; let source = p.props.src;
-        if (isViewOnly() && source.startsWith('/')) {
-          const prefix = `${ctx.uploadsDir?.() || ''}/`;
-          const name = source.startsWith(prefix) ? source.slice(prefix.length) : null;
-          if (!name || name.includes('/')) { error.hidden = false; error.textContent = 'Images outside uploads are unavailable in view-only mode.'; return; }
-          source = name;
-        }
-        img.src = urlFor(source); }
+      if (changed || !img.getAttribute('src')) { zoom.disabled = true; dimensions.textContent = ''; error.hidden = true; canvas.style.width = canvas.style.height = ''; img.style.width = img.style.height = ''; img.src = urlFor(p.props.src); }
     };
     show(panel);
     return { el: root, update: show, focus() { root.focus({ preventScroll: true }); }, destroy() { observer.disconnect(); } };
