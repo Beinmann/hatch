@@ -27,7 +27,7 @@ removing its files and its CLI case, palette entry and README bullet.
 
 | Feature | Rough size | Seen | Cut cost |
 |---|---|---|---|
-| Palette calculator, diff-files | calc.js, ui.js | yes (calc) | |
+| Palette calculator (math, units, dates), diff-files | calc.js, ui.js | yes (calc) | |
 | Quick file finder (/ and @ in the palette) | discover.js files, app.js | yes | |
 | Command palette + saved commands | public/palette.js, /api/commands | yes | the hub for most extras: removing it hides many entries |
 | Output windows: run, grep, diff, log, man, tail | src/runs.js, panels/output.js | yes (run, grep, diff) | grep/diff/log/man/tail are tiny wrappers on run |

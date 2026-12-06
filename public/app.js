@@ -22,7 +22,7 @@ import trashPanel from './panels/trash.js';
 import { initLimits } from './limits.js';
 import { createPalette } from './palette.js';
 import { moreMenuItems, showWorkspaceChips, menuFocusIndex } from './more-menu.js';
-import { calc, formatResult } from './calc.js';
+import { evaluate } from './calc.js';
 import { createPeek, DEFAULT_PEEK, peekKeyOrNull } from './peek.js';
 import { DEFAULT_LEADER, REPEAT_MS, parseChord, chordMatches, leaderAction, isEnter, isPaletteKey, isTermKey, isPrefixKey, isTextTarget, numberChordDigit, isNumberChordZero } from './leader.js';
 
@@ -987,9 +987,9 @@ const palette = createPalette({
   onUsed: (label) => { const u = store.get('palette-usage', {}); u[label] = (u[label] || 0) + 1; const top = Object.entries(u).sort((a, b) => b[1] - a[1]).slice(0, 60); store.set('palette-usage', Object.fromEntries(top)); },
   // "!command" runs a shell command in an output window (Emacs M-!)
   dynamic: (q) => {
-    // "=2*(3+4)": a calculator (Emacs calc); Enter copies the result and types nothing
+    // "=2*(3+4)", "=5km in miles", "=today+30d": a calculator (Emacs calc); Enter copies the result and types nothing
     if (q.startsWith('=') && q.length > 1) {
-      try { const r = formatResult(calc(q.slice(1))); return [{ label: `= ${r}`, hint: 'Enter copies the result', dynamic: true, run: async () => { const { copyText } = await import('./terminal.js'); toast((await copyText(r)) ? `Copied ${r}` : r, 'info', 3000); } }]; }
+      try { const r = evaluate(q.slice(1)); return [{ label: `= ${r}`, hint: 'Enter copies the result', dynamic: true, run: async () => { const { copyText } = await import('./terminal.js'); toast((await copyText(r)) ? `Copied ${r}` : r, 'info', 3000); } }]; }
       catch (e) { return [{ label: `= ?`, hint: e.message, dynamic: true, run: () => {} }]; }
     }
     // "?sentence": Claude turns it into hatch commands, which are shown for confirmation before anything runs (only the sentence is sent)

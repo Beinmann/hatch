@@ -14,3 +14,19 @@ test('calculator: errors are messages, and nothing but arithmetic is accepted', 
   assert.throws(() => calc('('.repeat(5000) + '1' + ')'.repeat(5000)), /too long/); assert.throws(() => calc('9^9^9^9'), /finite/);
   assert.throws(() => calc('constructor'), /unknown/); assert.throws(() => calc('toString()'), /unknown|needs|unexpected/);
 });
+
+test('calculator: unit conversion and date math', async () => {
+  const { evaluate, dateMath } = await import('../public/calc.js');
+  const now = new Date(2026, 11, 6);
+  assert.equal(evaluate('5km in miles', now), '3.10685596119');
+  assert.equal(evaluate('2*3 kg to g', now), '6000');
+  assert.equal(evaluate('100 c in f', now), '212');
+  assert.equal(evaluate('2+3', now), '5');
+  assert.equal(evaluate('today + 30d', now), '2027-01-05 Tue');
+  assert.equal(evaluate('2026-01-15 + 1m', now), '2026-02-15 Sun');
+  assert.equal(dateMath('2026-12-24 - today', now), '18 days');
+  assert.equal(dateMath('foo', now), null);
+  assert.throws(() => evaluate('5 km in kg', now), /cannot convert/);
+  assert.throws(() => evaluate('5 foo in km', now), /unknown unit/);
+  assert.throws(() => evaluate('2026-02-31 + 1d', now));
+});
