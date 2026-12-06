@@ -30,7 +30,7 @@ trust, not a hardened service.
 - **Malicious local users.** Another user on the box can read the process list, connect to the loopback port, and (with the same
   account) read `config.json`. The state dir files are mode 0600; that does not help against root or the same user.
 - **The terminal itself.** Whoever is logged in can run any command as the server's user. `--root` confines file APIs only, not
-  the terminal, `hatch run` or widget commands. A watch-only link still shows everything the terminal shows.
+  the terminal, `hatch run` or widget commands.
 - **A page you host reading its own folder.** See below: anyone logged in can read the hosted folder.
 
 ## Login, sessions, rotation
@@ -46,8 +46,8 @@ trust, not a hardened service.
   `hatch-server logout ID` and `logout --all` end them; `hatch-server rotate-token` writes a new token (0600), ends all sessions,
   codes and hosted-page secrets, and prints the new token once. With the server running these go through its API; without it
   they edit the files. Open streams (events, terminal) of an ended session are closed within about 5 seconds.
-- `hatch-server panic` (or `hatch panic`) is the emergency button: it does what `rotate-token` does and also removes the watch-only view
-  token and drops a pending one-time code, so nothing issued before keeps working. It prints what it did and where the new token is
+- `hatch-server panic` (or `hatch panic`) is the emergency button: it does what `rotate-token` does and also removes any leftover view
+  token (watch-only links no longer exist) and drops a pending one-time code, so nothing issued before keeps working. It prints what it did and where the new token is
   (`hatch-server token` shows it), not the token itself. Open streams close within about 5 seconds. Like `rotate-token` it goes through
   the running server, or edits the files when none runs.
 - `hatch-server code` asks the running server for a **one-time code** to type into the login page (under "Use a one-time code
@@ -72,8 +72,7 @@ trust, not a hardened service.
 - **Migration.** Old `?t=TOKEN` links and `hatch_token` cookies that hold the raw token still work: the link starts a session and
   redirects to the clean address; the cookie becomes a session on the next page load and is deleted. This is temporary.
 - `x-token` for the CLI, MCP server and API is unchanged.
-- **Watch-only (view) links** (`hatch-server url --view`, `--view-only`) are unchanged for now and may be removed in a future version. They
-  still put a second long-lived token in a `?t=` link and a cookie, with the old weaknesses.
+- **Watch-only (view) links** were removed. `url --view`, `--revoke-view` and `--view-only` print a short "removed" error, and a `viewToken` left in an old `config.json` is ignored (it is not a login) and wiped by `rotate-token` and `panic`.
 
 ## Hosted pages and page windows
 

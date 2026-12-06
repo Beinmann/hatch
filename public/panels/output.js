@@ -1,6 +1,6 @@
 // output window (Emacs compilation-mode idea): live output of `hatch run`, exit status, Rerun and Stop.
 // `path:line` references become buttons that open the file in an editor window. Colours are stripped.
-import { el, isViewOnly } from '../util.js';
+import { el } from '../util.js';
 import { copyText } from '../terminal.js';
 import { stripAnsi } from '../ansi.js';
 import { streamSlots } from '../stream-slots.js';
@@ -18,7 +18,7 @@ export default {
     const stopBtn = el('button', { type: 'button', hidden: true }, 'Stop');
     const filter = el('input', { type: 'text', placeholder: 'filter lines', 'aria-label': 'Filter output lines', style: 'width:110px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);font:12px var(--mono)' });
     const copyBtn = el('button', { type: 'button', title: 'Copy retained output' }, 'Copy');
-    const rerunBtn = el('button', { type: 'button', hidden: isViewOnly() }, 'Rerun');
+    const rerunBtn = el('button', { type: 'button' }, 'Rerun');
     const head = el('div', { class: 'cap', style: 'display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line)' }, status, el('span', { class: 'muted small', style: 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: panel.props.cmd }, `$ ${panel.props.cmd}`), filter, copyBtn, stopBtn, rerunBtn);
     const truncated = el('div', { class: 'muted small pad', hidden: true }, 'Showing the latest output; earlier output was discarded.');
     const root = el('div', { style: 'display:flex;flex-direction:column;height:100%' }, head, truncated, el('div', { style: 'flex:1;overflow:auto', class: 'outwrap' }, pre));
@@ -37,7 +37,7 @@ export default {
         let last = 0;
         for (const m of outputReferences(line)) {
           holder.append(line.slice(last, m.index));
-          holder.append(el(isViewOnly() ? 'span' : 'a', { href: isViewOnly() ? null : '#', class: 'ref', title: 'Open in an editor window', onclick: (e) => { e.preventDefault(); openRef(m[1], Number(m[2])); } }, m[0]));
+          holder.append(el('a', { href: '#', class: 'ref', title: 'Open in an editor window', onclick: (e) => { e.preventDefault(); openRef(m[1], Number(m[2])); } }, m[0]));
           last = m.index + m[0].length;
         }
         holder.append(line.slice(last) || (holder === frag ? '' : '\u200b'));
@@ -47,7 +47,6 @@ export default {
       if (stick) wrap.scrollTop = wrap.scrollHeight;
     };
     const openRef = (p, line) => {
-      if (isViewOnly()) return;
       const base = panel.props.cwd || ctx.cwd(); const full = p.startsWith('/') ? p : `${base}/${p.replace(/^\.\//, '')}`;
       ctx.api('POST', '/api/panels', { type: 'editor', title: full.split('/').pop(), props: { path: full, ...(line && { line }) }, w: 560, h: 380 }).catch((e) => ctx.toast(e.message, 'bad'));
     };
@@ -68,7 +67,7 @@ export default {
       revision++; stop(); text = ''; pre.textContent = ''; truncated.hidden = true;
       stopBtn.hidden = true; stopBtn.disabled = false; stopBtn.textContent = 'Stop';
       if (!runId) { setStatus('no run', 'bad'); return; }
-      setStatus('running', 'warn'); stopBtn.hidden = isViewOnly();
+      setStatus('running', 'warn'); stopBtn.hidden = false;
       setStatus('waiting for a free connection', 'warn');
       lease = streamSlots.acquire(() => { if (destroyed) stop(); else open(); }); // see stream-slots.js
     }
@@ -99,7 +98,7 @@ export default {
       if (!destroyed) ctx.toast(copied ? 'Output copied' : 'Copy failed', 'info');
     });
     stopBtn.addEventListener('click', async () => {
-      if (destroyed || isViewOnly() || stopBtn.disabled || !runId) return;
+      if (destroyed || stopBtn.disabled || !runId) return;
       const request = revision; stopBtn.disabled = true; let stopping = false;
       try {
         const run = await ctx.api('DELETE', `/api/runs/${runId}`); stopping = !!run?.stopping;
@@ -109,7 +108,7 @@ export default {
       finally { if (!destroyed && request === revision) stopBtn.disabled = stopping; }
     });
     rerunBtn.addEventListener('click', async () => {
-      if (destroyed || isViewOnly() || rerunning) return;
+      if (destroyed || rerunning) return;
       rerunning = true; rerunBtn.disabled = true; const request = revision;
       try {
         const r = await ctx.api('POST', '/api/runs', { cmd: panel.props.rerun || panel.props.cmd, cwd: panel.props.cwd });

@@ -33,14 +33,14 @@ import { findBackground, setBackground, clearBackground, setMode, BackgroundErro
 import * as wsapi from './workspaces.js';
 import { createLimits } from './limits.js';
 import { createAi } from './ai.js';
-import { planPalette, runCommands } from './ai-palette.js';
+import { planPalette, runCommands, buildContext } from './ai-palette.js';
 import { parseProxyPath, proxyHttp, proxyUpgrade } from './proxy.js';
 import { acquireLock } from './instance-guard.js';
 import { createConfigGuard } from './config-guard.js';
 import { createSessions } from './sessions.js';
 import { createLimiter, clientKey } from './rate-limit.js';
 import { loginPage, loginNeededPage, createCodes } from './login.js';
-import { rotateTokenFile, readTokenAge } from './token.js';
+import { rotateTokenFile, readTokenAge, hasViewToken } from './token.js';
 import { collectWarnings, outdatedWidgetNames } from './warnings.js';
 import { createHostSecrets, HOST_SECRET_RE } from './host-secrets.js';
 import { createScreenshots, findWidgetPanel } from './screenshots.js';
@@ -86,7 +86,7 @@ function tokenOk(given, token) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function createHatch({ tmuxStatus = false, viewOnly = false, root = null, stateDir, port = 0, host = '127.0.0.1', session, cwd = process.cwd(), attach = null, tmuxBin = 'tmux', procRoot = '/proc', pollState = false, findBin = which, limitsProbe, configGuard: guardOpts, loginLimit } = {}) {
+export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 0, host = '127.0.0.1', session, cwd = process.cwd(), attach = null, tmuxBin = 'tmux', procRoot = '/proc', pollState = false, findBin = which, limitsProbe, configGuard: guardOpts, loginLimit } = {}) {
   stateDir = path.resolve(stateDir);
   fsapi.setRoot(root || process.env.HATCH_ROOT || null); // module-level: one Hatch per process
   const configWarnings = [];
@@ -108,7 +108,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
   const presenceCounts = () => { const c = {}; for (const n of presence.values()) c[n] = (c[n] || 0) + 1; return c; };
   const screenshots = createScreenshots({ emit: (e, d, pick) => bus.emit(e, d, pick) });
   const widgetActions = createActions({ emit: (e, d, pick) => bus.emit(e, d, pick) });
-  const bus = createBus((req) => ({ ...state.snapshot(), presence: presenceCounts(), info: { ...info(), viewOnly: viewOnly || levelOf(req) === 'view' }, asks: [...asks.values()].filter((a) => a.answer === null).map(({ id, question, choices, freeText }) => ({ id, question, choices, freeText })) }), { log });
+  const bus = createBus((req) => ({ ...state.snapshot(), presence: presenceCounts(), info: info(), asks: [...asks.values()].filter((a) => a.answer === null).map(({ id, question, choices, freeText }) => ({ id, question, choices, freeText })) }), { log });
   // Opt-in (--tmux-status): the running progress step is mirrored into THIS session's tmux status line ("now: build (2/4)").
   let lastStatus = null;
   const mirrorStatus = (prog) => {
@@ -161,7 +161,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
   const term = createTerminal({ session: cfg.session, cwd, attach, tmuxBin, env: {}, onOutput: (b) => { watches.feed(b); noteActivity('@main')(b); } });
   // bootId changes on every server start: open pages compare it to notice a restart and reload (it is random, not a secret)
   const bootId = crypto.randomBytes(8).toString('hex');
-  const info = () => ({ bootId, viewOnly, custom: { css: fs.existsSync(path.join(stateDir, 'custom.css')), js: fs.existsSync(path.join(stateDir, 'custom.js')) }, root: fsapi.getRoot(), version: VERSION, session: cfg.session, stateDir, uploadsDir: l.uploads, port: server.address()?.port ?? cfg.port, cwd, token: readTokenAge(stateDir) });
+  const info = () => ({ bootId, custom: { css: fs.existsSync(path.join(stateDir, 'custom.css')), js: fs.existsSync(path.join(stateDir, 'custom.js')) }, root: fsapi.getRoot(), version: VERSION, session: cfg.session, stateDir, uploadsDir: l.uploads, port: server.address()?.port ?? cfg.port, cwd, token: readTokenAge(stateDir) });
 
   // ---- static ----
   function serveFile(res, file, headers = {}, req = null) {
@@ -303,28 +303,14 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     state.rescan();
   }
 
-  // GET routes a view-only mirror may serve: the page, events, the terminal stream, panel/progress/widget data, widget sources, uploads.
-  const VIEW_OK = [/^\/api\/(health|info|events|panels|progress|widgets|term|clientlog)(\/|$)/, /^\/api\/source\//, /^\/api\/runs\/r\w+\/stream$/, /^\/api\/pterm\/[\w-]+\/stream$/, /^\/files\/uploads\//, /^\/custom\//, /^\/background\/image$/];
-  const VIEW_POST = new Set(['/api/sub', '/api/clientlog']); // widget subscriptions and error reports change nothing on the box
-  const viewAllowed = (m, p) => (VIEW_POST.has(p) && m === 'POST') || (m === 'GET' || m === 'HEAD') && (!p.startsWith('/api/') && !p.startsWith('/proxy/') || VIEW_OK.some((r) => r.test(p))) && !/^\/api\/term\/(input|resize)/.test(p);
-  // Two token levels: the full token, and an optional view token (config.json viewToken, made by `hatch-server url --view`) that
-  // only ever gets the view-only subset of the API. config.json is re-read for it, so a new view token works without a restart.
   const readEditorPref = () => { try { return JSON.parse(fs.readFileSync(l.config, 'utf8')).editor; } catch { return undefined; } }; // read per call so a hand edit applies at once
-  const readViewToken = () => { try { const t = JSON.parse(fs.readFileSync(l.config, 'utf8')).viewToken; return typeof t === 'string' && t.length >= 16 ? t : null; } catch { return null; } };
   const sessionOk = (req) => sessions.check(parseCookies(req.headers.cookie).hatch_session);
-  const levelOf = (req) => {
-    if (sessionOk(req)) return 'full';
-    const given = [req.headers['x-token'], parseCookies(req.headers.cookie).hatch_token];
-    if (given.some((g) => tokenOk(g, cfg.token))) return 'full';
-    const vt = given.some((g) => g) ? readViewToken() : null;
-    return vt && given.some((g) => tokenOk(g, vt)) ? 'view' : null;
-  };
-  const isAuthed = (req) => !!levelOf(req);
-  // Long-lived streams are re-checked every 5 s: ending a session, rotating the token or `hatch-server url --revoke-view` closes the ones that relied on it.
-  const viewStreams = new Set();
-  const trackView = (req, res) => { const e = { req, res }; viewStreams.add(e); res.on('close', () => viewStreams.delete(e)); };
-  const viewWatch = setInterval(() => { for (const e of [...viewStreams]) if (!levelOf(e.req)) { viewStreams.delete(e); try { e.res.end(); e.req.destroy(); } catch { /* gone */ } } }, 5000);
-  viewWatch.unref();
+  const isAuthed = (req) => sessionOk(req) || [req.headers['x-token'], parseCookies(req.headers.cookie).hatch_token].some((g) => tokenOk(g, cfg.token));
+  // Long-lived streams are re-checked every 5 s: ending a session or rotating the token closes the ones that relied on it.
+  const liveStreams = new Set();
+  const trackStream = (req, res) => { const e = { req, res }; liveStreams.add(e); res.on('close', () => liveStreams.delete(e)); };
+  const streamWatch = setInterval(() => { for (const e of [...liveStreams]) if (!isAuthed(e.req)) { liveStreams.delete(e); try { e.res.end(); e.req.destroy(); } catch { /* gone */ } } }, 5000);
+  streamWatch.unref();
 
   // The "desktop": a set of live gadgets laid out on a 1280x800 page (use the palette's Tile to refit). Copies the
   // example widgets that are missing, opens the progress panel and one window per gadget.
@@ -621,29 +607,23 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
     const cookies = parseCookies(req.headers.cookie);
     const qt = url.searchParams.get('t');
     const hasSession = sessionOk(req);
-    let level = null; let qLevel = null; let failed = false;
-    if (hasSession) level = 'full';
-    else {
+    let authed = hasSession; let qOk = false; let failed = false;
+    if (!hasSession) {
       const presented = !!(req.headers['x-token'] || cookies.hatch_token || qt);
       const wait = presented ? limiter.wait(key) : 0;
       if (wait) return tooMany(res, wait, p.startsWith('/api/'));
-      level = levelOf(req);
-      qLevel = qt ? (tokenOk(qt, cfg.token) ? 'full' : (readViewToken() && tokenOk(qt, readViewToken()) ? 'view' : null)) : null;
-      failed = presented && !level && !qLevel;
+      authed = isAuthed(req);
+      qOk = !!qt && tokenOk(qt, cfg.token);
+      failed = presented && !authed && !qOk;
     }
     const navigation = m === 'GET' && !p.startsWith('/api/');
-    // The ?t= link (legacy: nothing prints it any more) logs in and goes on to the clean URL. A full token starts a session; a view token keeps
-    // its old cookie. Wrong ones count as failed logins.
-    if (qLevel === 'full' && navigation) { limiter.success(key); log(`login: new session from ${key} (?t= link)`); return startSession(req, res, 302, cleanLocation(p), hasSession); }
-    if (qLevel === 'view' && !level && navigation) {
-      res.writeHead(302, { 'set-cookie': `hatch_token=${qt}; ${COOKIE_BASE}; Max-Age=31536000`, location: cleanLocation(p), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
-      return res.end();
-    }
+    // The ?t= link (legacy: nothing prints it any more) logs in and goes on to the clean URL. Wrong ones count as failed logins.
+    if (qOk && navigation) { limiter.success(key); log(`login: new session from ${key} (?t= link)`); return startSession(req, res, 302, cleanLocation(p), hasSession); }
     // A browser that still holds the old cookie (the raw token) is moved to a session on its next page load and the raw cookie is deleted.
-    if (!hasSession && level === 'full' && !req.headers['x-token'] && cookies.hatch_token && navigation && String(req.headers.accept || '').includes('text/html')) {
+    if (!hasSession && authed && !req.headers['x-token'] && cookies.hatch_token && navigation && String(req.headers.accept || '').includes('text/html')) {
       const id = sessions.create(clientHint(req)).id; res.setHeader('set-cookie', [sessionCookie(req, id), CLEAR_COOKIE]);
     }
-    if (!level) {
+    if (!authed) {
       if (failed) countFail(key, 'token');
       // failed logins are logged (at most 10 a minute) so attempts from the network can be seen in the server log
       const now = Date.now(); authFails.stamps = authFails.stamps.filter((x) => now - x < 60000);
@@ -654,12 +634,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
       return res.end(p.startsWith('/host/') ? loginNeededPage(url.pathname) : loginPage('You are not logged in.', { retry: '' }));
     }
 
-    // View-only mirror: nothing that changes state or reads the box's files is allowed; watching is.
-    const viewing = viewOnly || level === 'view';
-    if ((p === '/api/events' || p === '/api/term/stream' || p.startsWith('/api/source/') || /^\/api\/(runs|pterm)\/[^/]+\/stream$/.test(p))) trackView(req, res);
-    if (viewing && !viewAllowed(m, p)) throw new HttpError(403, viewOnly ? 'this Hatch is view-only (started with --view-only)' : 'this link is view-only: use the full URL to change anything');
-    const extraWatch = viewing && /^\/api\/pterm\/([\w-]+)\/stream$/.exec(p);
-    if (extraWatch && !extra.has(extraWatch[1]) && !state.listPanels().some((panel) => panel.type === 'terminal' && panel.props.name === extraWatch[1])) throw new HttpError(404, 'no existing terminal window with that name');
+    if ((p === '/api/events' || p === '/api/term/stream' || p.startsWith('/api/source/') || /^\/api\/(runs|pterm)\/[^/]+\/stream$/.test(p))) trackStream(req, res);
 
     if (p.startsWith('/host/')) return serveHosted(req, res, p);
     if (p.startsWith('/widgets/')) return serveWidget(req, res, p);
@@ -674,11 +649,11 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         const r = names.length ? updateWidgets(stateDir, names) : { updated: [], unchanged: [], missing: [] };
         state.rescan(); return json(res, 200, { updated: r.updated.map((u) => u.name), unchanged: r.unchanged });
       }
-      if (p === '/api/warnings' && m === 'GET') return json(res, 200, { warnings: viewing ? [] : collectWarnings({ stateDir }) });
-      if (p === '/api/info') return json(res, 200, { ...info(), viewOnly: viewing });
+      if (p === '/api/warnings' && m === 'GET') return json(res, 200, { warnings: collectWarnings({ stateDir }) });
+      if (p === '/api/info') return json(res, 200, info());
       if (p === '/api/events') {
         const cid = url.searchParams.get('cid') || ''; streamsOf.set(cid, (streamsOf.get(cid) || 0) + 1);
-        return bus.subscribe(req, res, () => { const n = (streamsOf.get(cid) || 1) - 1; if (n > 0) streamsOf.set(cid, n); else { streamsOf.delete(cid); dropClient(cid); } }, { cid, full: levelOf(req) === 'full' });
+        return bus.subscribe(req, res, () => { const n = (streamsOf.get(cid) || 1) - 1; if (n > 0) streamsOf.set(cid, n); else { streamsOf.delete(cid); dropClient(cid); } }, { cid });
       }
       if (p === '/api/sub' && m === 'POST') {
         // Widget data rides the one /api/events stream: browsers allow only ~6 connections per origin, and a stream per
@@ -687,13 +662,12 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         if (!b.cid || typeof b.widget !== 'string' || typeof b.source !== 'string') throw new HttpError(400, 'sub needs cid, widget and source');
         if (b.on === false) { unsub(b.cid, key); return json(res, 200, { ok: true }); }
         const def = widgetSource(b.widget, b.source);
-        if (def.kind === 'proc' && levelOf(req) !== 'full') throw new HttpError(403, 'a view-only link cannot start a widget process');
         subscribeKey(b.cid, key, b.widget, b.source, def);
         return json(res, 200, { ok: true });
       }
 
       if (p === '/api/call' && m === 'POST') {
-        // hatch.call: run an exec source once for a widget, with one argument in $HATCH_ARG. Full token only (not in VIEW_POST),
+        // hatch.call: run an exec source once for a widget, with one argument in $HATCH_ARG. Needs a login,
         // because it can change things (the example deletes files); a few at a time so a widget cannot fork-bomb the box.
         const b = await readJson(req, 5 * 1024 * 1024); // a proc source takes a line of up to 4 MiB
         if (typeof b?.widget !== 'string' || typeof b.source !== 'string') throw new HttpError(400, 'call needs widget and source');
@@ -709,7 +683,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         try { return json(res, 200, { value: await runSourceOnce(def, b.arg) }); } finally { calls--; }
       }
 
-      if (p === '/api/term' && m === 'GET') return json(res, 200, { ...term.ensure(), viewOnly: viewing });
+      if (p === '/api/term' && m === 'GET') return json(res, 200, term.ensure());
       if (p === '/api/term/stream' && m === 'GET') return term.watch(req, res);
       if (p === '/api/term/input' && m === 'POST') { term.input((await readJson(req)).data); return json(res, 200, { ok: true }); }
       if ((g = /^\/api\/pterm\/([\w-]+)\/(stream|input|resize|windows|alive)$/.exec(p)) || (g = /^\/api\/pterm\/([\w-]+)$/.exec(p))) {
@@ -734,9 +708,9 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
       if (p === '/api/host' && m === 'DELETE') { const n = hosted.size; hosted.clear(); hostSecrets.clear(); return json(res, 200, { ok: true, stopped: n }); }
       { const hm = /^\/api\/host\/([^/]+)$/.exec(p); if (hm && m === 'DELETE') return json(res, 200, unhost(hm[1])); }
       if (p === '/api/host' && m === 'POST') {
-        // Tell the browser UIs (full access only, and only tabs showing the command's workspace) to open the page at their own origin, so a reverse proxy works.
+        // Tell the browser UIs (only tabs showing the command's workspace) to open the page at their own origin, so a reverse proxy works.
         const b = await readJson(req); const h = hostFile(b.file); const ws = typeof b.ws === 'string' && b.ws ? b.ws : null;
-        const opened = b.open === false ? 0 : bus.emit('open-hosted', { path: h.path, id: crypto.randomBytes(6).toString('hex') }, (c) => c?.full && (!ws || (presence.get(c.cid) || 'main') === ws));
+        const opened = b.open === false ? 0 : bus.emit('open-hosted', { path: h.path, id: crypto.randomBytes(6).toString('hex') }, (c) => c && (!ws || (presence.get(c.cid) || 'main') === ws));
         return json(res, 200, { ...h, opened });
       }
       if (p === '/api/file' && m === 'GET') return serveImage(res, url.searchParams.get('path') || '');
@@ -880,17 +854,22 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
       }
       if (p === '/api/limits' && m === 'GET') return json(res, 200, await limits.get(url.searchParams.get('refresh') === '1'));
       if ((g = /^\/api\/ai\/([a-z-]+)$/.exec(p)) && m === 'POST') {
-        // AI suggestions: the answer is data for the page to show, never applied here. Full token only (not in VIEW_POST).
+        // AI suggestions: the answer is data for the page to show, never applied here..
         const b = await readJson(req, 256 * 1024);
         // running the commands the user just confirmed is not a model call; every command is validated again here
-        if (g[1] === 'palette-run') return json(res, 200, { results: await runCommands(b?.commands, { cwd, stateDir, ws: b?.ws }) });
+        // a page that cancels (or goes away) aborts the request: the model call is killed, a running command batch stops
+        const gone = new AbortController(); res.on('close', () => { if (!res.writableEnded) gone.abort(); });
+        if (g[1] === 'palette-run') return json(res, 200, { results: await runCommands(b?.commands, { cwd, stateDir, ws: b?.ws, signal: gone.signal }) });
         if (aiBusy) throw new HttpError(429, 'another AI request is still running; wait for it to finish');
         aiBusy = true;
         try {
           if (g[1] === 'commit-message') return json(res, 200, await ai.commitMessage());
           if (g[1] === 'board') return json(res, 200, await ai.board(b));
           if (g[1] === 'git-history') return json(res, 200, await ai.history(b));
-          if (g[1] === 'palette') return json(res, 200, await planPalette(ai, b, cwd));
+          if (g[1] === 'palette') {
+            let bookmarks = []; try { const v = JSON.parse(fs.readFileSync(l.bookmarks, 'utf8')); if (Array.isArray(v)) bookmarks = v; } catch { /* none */ }
+            return json(res, 200, await planPalette(ai, b, cwd, { context: buildContext({ snapshot: state.snapshot(), bookmarks, cwd, root: fsapi.getRoot() }), signal: gone.signal }));
+          }
         } finally { aiBusy = false; }
         throw new HttpError(404, `unknown AI task ${g[1]}`);
       }
@@ -951,7 +930,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         const scale = b.scale === undefined ? 2 : Number(b.scale);
         if (!(scale >= 0.25 && scale <= 4)) throw new HttpError(400, 'scale must be a number from 0.25 to 4');
         const where = panel.ws || 'main';
-        const r = await screenshots.request({ panel: panel.id, abstract: !!b.abstract, scale }, (c) => c?.full && (presence.get(c.cid) || 'main') === where);
+        const r = await screenshots.request({ panel: panel.id, abstract: !!b.abstract, scale }, (c) => c && (presence.get(c.cid) || 'main') === where);
         return json(res, 200, { ...r, panel: panel.id, title: panel.title, abstract: !!b.abstract });
       }
       if ((g = /^\/api\/screenshot\/(s\w+)$/.exec(p)) && m === 'POST') { screenshots.answer(g[1], await readJson(req, 64 * 1024 * 1024)); return json(res, 200, { ok: true }); }
@@ -961,7 +940,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         if (typeof b.action !== 'string' || !/^[\w.-]{1,40}$/.test(b.action)) throw new HttpError(400, 'action must be a short name (letters, digits, - _ .)');
         const panel = findWidgetPanel(state.listPanels(), b.name, typeof b.ws === 'string' && b.ws ? b.ws : 'main');
         const where = panel.ws || 'main';
-        const r = await widgetActions.request({ panel: panel.id, action: b.action, payload: b.payload }, (c) => c?.full && (presence.get(c.cid) || 'main') === where);
+        const r = await widgetActions.request({ panel: panel.id, action: b.action, payload: b.payload }, (c) => c && (presence.get(c.cid) || 'main') === where);
         return json(res, 200, { ...r, panel: panel.id, minimized: panel.minimized === true });
       }
       if ((g = /^\/api\/widget-action\/(a\w+)$/.exec(p)) && m === 'POST') { widgetActions.answer(g[1], await readJson(req)); return json(res, 200, { ok: true }); }
@@ -1058,7 +1037,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         const def = widgetSource(g[1], g[2]);
         return sse(req, res, (fn) => sources.subscribe(def, fn));
       }
-      // ---- login administration (`hatch-server sessions|logout|rotate-token|panic|code|code --revoke` call these; full access only, never in a view-only mirror) ----
+      // ---- login administration (`hatch-server sessions|logout|rotate-token|panic|code|code --revoke` call these) ----
       if (p === '/api/auth/sessions' && m === 'GET') return json(res, 200, sessions.list());
       if (p === '/api/auth/sessions' && m === 'DELETE') return json(res, 200, { ended: sessions.revokeAll() });
       if ((g = /^\/api\/auth\/sessions\/([a-f0-9]{1,64})$/.exec(p)) && m === 'DELETE') {
@@ -1073,7 +1052,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
         return json(res, 200, { token: next, ended });
       }
       if (p === '/api/auth/panic' && m === 'POST') { // emergency: nothing issued before this moment keeps working
-        const view = !!readViewToken(); const next = rotateTokenFile(stateDir, { dropViewToken: true }); cfg.token = next; const ended = sessions.revokeAll(); const links = codes.clear(); hostSecrets.clear(); widgetSecrets.clear();
+        const view = hasViewToken(stateDir); const next = rotateTokenFile(stateDir); cfg.token = next; const ended = sessions.revokeAll(); const links = codes.clear(); hostSecrets.clear(); widgetSecrets.clear();
         log(`PANIC: token rolled, view token ${view ? 'removed' : 'absent'}, ${ended} session${ended === 1 ? '' : 's'} ended`);
         return json(res, 200, { ended, links, view });
       }
@@ -1121,21 +1100,21 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
   });
 
   // WebSocket upgrades are only accepted for the proxy, with the same Host and token checks as everything else.
-  function upgradeLevel(req) { // same order and limits as route(): a session first, then the rate-limited token
-    if (sessionOk(req)) return 'full';
+  function upgradeAuthed(req) { // same order and limits as route(): a session first, then the rate-limited token
+    if (sessionOk(req)) return true;
     const key = clientKey(req); const presented = !!(req.headers['x-token'] || parseCookies(req.headers.cookie).hatch_token);
     if (presented && limiter.wait(key)) return null;
-    const level = levelOf(req); if (!level && presented) countFail(key, 'token'); return level;
+    const ok = isAuthed(req); if (!ok && presented) countFail(key, 'token'); return ok;
   }
   server.on('upgrade', (req, socket, head) => {
     const u = new URL(req.url, 'http://x'); let prox = parseProxyPath(u.pathname);
     if (prox) prox = { ...prox, rest: prox.rest + u.search };
-    if (!prox || !hostAllowed(req.headers.host, allowedHosts) || viewOnly || upgradeLevel(req) !== 'full' || prox.port === server.address()?.port) { socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    if (!prox || !hostAllowed(req.headers.host, allowedHosts) || !upgradeAuthed(req) || prox.port === server.address()?.port) { socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
     proxyUpgrade(req, socket, head, prox);
   });
 
   return {
-    viewOnly, server, state, term, bus, sources, get token() { return cfg.token; }, sessions, session: cfg.session, config: cfg,
+    server, state, term, bus, sources, get token() { return cfg.token; }, sessions, session: cfg.session, config: cfg,
     async listen(at = port) { // `at` lets the caller retry on another port after EADDRINUSE; the same server object can listen again
       lock ||= acquireLock(stateDir, { host }); // before binding or writing config.json: refuses when a live server owns this state dir
       state.rescan();
@@ -1151,7 +1130,7 @@ export function createHatch({ tmuxStatus = false, viewOnly = false, root = null,
       configGuard.start();
       return actual;
     },
-    async close() { sessions.flush(); hostSecrets.close(); widgetSecrets.close(); configGuard.stop(); lock?.release(); lock = null; gitClient.close(); clearInterval(viewWatch); schedules.close(); for (const t of extra.values()) t.stop(); for (const s of subs.values()) s.off(); runs.close(); watches.close(); sources.closeAll(); procs.killAll(); state.close(); bus.close(); term.stop(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
+    async close() { sessions.flush(); hostSecrets.close(); widgetSecrets.close(); configGuard.stop(); lock?.release(); lock = null; gitClient.close(); clearInterval(streamWatch); schedules.close(); for (const t of extra.values()) t.stop(); for (const s of subs.values()) s.off(); runs.close(); watches.close(); sources.closeAll(); procs.killAll(); state.close(); bus.close(); term.stop(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
     baseUrl,
     get configGuardRunning() { return configGuard.running; },
   };

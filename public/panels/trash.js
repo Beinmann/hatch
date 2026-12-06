@@ -1,6 +1,6 @@
 // trash window: recently closed windows, newest first, with a restore button each.
 // It refetches /api/trash on every panel event (a close or restore anywhere moves a file in or out of trash/).
-import { el, isViewOnly } from '../util.js';
+import { el } from '../util.js';
 
 export default {
   create(panel, ctx) {
@@ -12,11 +12,11 @@ export default {
     let destroyed = false; let request = 0;
 
     const paint = (entries) => {
-      emptyBtn.disabled = isViewOnly() || !entries.length;
+      emptyBtn.disabled = !entries.length;
       list.replaceChildren(...(entries.length ? entries.map((e) => el('li', { title: `${e.type} · ${e.id}` },
         el('span', { style: 'flex:1;overflow:hidden;text-overflow:ellipsis' }, e.title),
         el('span', { class: 'muted small' }, `${e.type} · ${e.closed ? new Date(e.closed).toLocaleString() : '?'}`),
-        el('button', { type: 'button', disabled: isViewOnly(), onclick: () => act(() => ctx.api('POST', '/api/trash/restore', { trashId: e.trashId })) }, 'Restore'))) : [el('li', { class: 'muted' }, 'Trash is empty')]));
+        el('button', { type: 'button', onclick: () => act(() => ctx.api('POST', '/api/trash/restore', { trashId: e.trashId })) }, 'Restore'))) : [el('li', { class: 'muted' }, 'Trash is empty')]));
     };
     async function refresh() {
       const mine = ++request;

@@ -1,4 +1,3 @@
-import { isViewOnly } from './util.js';
 import { pickRestore } from './restore.js';
 import { touch, pickAfterClose } from './focus-history.js';
 import { focusWindowContent, wantsRetry } from './focus-target.js';
@@ -115,7 +114,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
       w.view.onPath((p) => { w.pathText = p; btn.hidden = !p; if (!p) closePathPop(); });
     }
     // double-click the title bar: maximize over the terminal and back (in the page only, geometry is not saved)
-    w.tb.addEventListener('dblclick', (e) => { if (!isViewOnly() && !e.target.closest('button') && w.panel.placement === 'float') patch(w.panel.id, { maximized: !w.panel.maximized }).catch((e) => ctx.toast(e.message, 'bad')); });
+    w.tb.addEventListener('dblclick', (e) => { if (!e.target.closest('button') && w.panel.placement === 'float') patch(w.panel.id, { maximized: !w.panel.maximized }).catch((e) => ctx.toast(e.message, 'bad')); });
     drag(w); dockDrag(w); resize(w);
     // remember whether the window was already focused, so a panel can tell a focusing click from a later one (image zoom)
     w.node.addEventListener('pointerdown', () => { w.node.dataset.hadFocus = w.node.classList.contains('focus') ? '1' : ''; focus(w, false); }, true);
@@ -144,7 +143,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
 
   function drag(w) {
     w.tb.addEventListener('pointerdown', (e) => {
-      if (isViewOnly() || w.panel.placement !== 'float' || e.target.closest('button')) return;
+      if (w.panel.placement !== 'float' || e.target.closest('button')) return;
       e.preventDefault();
       w.tb.setPointerCapture(e.pointerId);
       const sx = e.clientX; const sy = e.clientY; const ox = w.node.offsetLeft; const oy = w.node.offsetTop;
@@ -193,7 +192,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // from starting a drag; Escape cancels. The order is applied at once and saved as dockOrder on the panels that changed.
   function dockDrag(w) {
     w.tb.addEventListener('pointerdown', (e) => {
-      if (isViewOnly() || w.panel.placement !== 'dock' || e.button !== 0 || e.target.closest('button')) return;
+      if (w.panel.placement !== 'dock' || e.button !== 0 || e.target.closest('button')) return;
       const sx = e.clientX; const sy = e.clientY; let on = false; let g = null; let ind = null; let ghost = null; let land = null;
       const tbr = w.tb.getBoundingClientRect(); const grab = { x: Math.min(sx - tbr.left, 120), y: sy - tbr.top };
       const start = () => {
@@ -245,7 +244,6 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // Resize by a handle: the corner grip (both axes) or an edge zone (one axis). Docked windows only ever change height.
   function resize(w) {
     const bind = (handle, axes) => handle.addEventListener('pointerdown', (e) => {
-      if (isViewOnly()) return;
       e.preventDefault(); e.stopPropagation();
       handle.setPointerCapture(e.pointerId);
       const sx = e.clientX; const sy = e.clientY; const ow = w.node.offsetWidth; const oh = w.node.offsetHeight;
@@ -317,7 +315,6 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
     return to;
   }
   function renameFolder(f) {
-    if (isViewOnly()) return;
     const to = askFolderName('Rename folder', f.name, f.name);
     if (!to || to === f.name) return;
     const all = () => [...wins.values()].map((x) => x.panel);
@@ -326,7 +323,6 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
     Promise.all(renamePatches(all(), current, f.name, to).map(({ id, ...x }) => patch(id, x))).catch((e) => ctx.toast(e.message, 'bad'));
   }
   const dropOnChip = (btn, folderName) => {
-    if (isViewOnly()) return;
     // A dragged folder chip only reorders (edges); a dragged window reorders at the edges of a loose chip and joins/combines in the middle.
     const zoneOf = (e) => (dragFolder ? (dropZone(btn.getBoundingClientRect(), e.clientX) === 'before' ? 'before' : 'after') : folderName || !looseDrag() ? 'mid' : dropZone(btn.getBoundingClientRect(), e.clientX));
     btn.addEventListener('dragover', (e) => {
@@ -352,7 +348,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
       const name = askFolderName('Name the new folder', freeFolderName(all, current)); if (name) setFolder([other, id], name, { isNew: true });
     });
   };
-  const draggable = (btn, id) => { if (isViewOnly()) return; btn.draggable = true; btn.addEventListener('dragend', () => { dragId = null; clearMarks(); }); btn.addEventListener('dragstart', (e) => { dragId = id; e.dataTransfer.setData('text/x-hatch-window', id); e.dataTransfer.effectAllowed = 'move'; }); };
+  const draggable = (btn, id) => { btn.draggable = true; btn.addEventListener('dragend', () => { dragId = null; clearMarks(); }); btn.addEventListener('dragstart', (e) => { dragId = id; e.dataTransfer.setData('text/x-hatch-window', id); e.dataTransfer.effectAllowed = 'move'; }); };
   const chipPress = createChipPress();
   // Capture before focus moves (pointerdown precedes it); end the press after the click has run, then catch up on repaints.
   chips.addEventListener('pointerdown', (e) => {
@@ -363,7 +359,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   for (const ev of ['pointerup', 'pointercancel', 'dragstart']) chips.addEventListener(ev, endPress);
   function chipFor(w) {
     const hidden = !onScreen(w);
-    const btn = el('button', { type: 'button', class: `chip${w.panel.minimized ? ' min' : ''}${hidden ? ' off' : ''}${w.node.classList.contains('focus') ? ' ok' : ''}${w.panel.id === dockSel ? ' sel' : ''}`, 'data-id': w.panel.id, 'data-type': iconKey(w.panel), title: w.panel.title, disabled: isViewOnly() && w.panel.minimized,
+    const btn = el('button', { type: 'button', class: `chip${w.panel.minimized ? ' min' : ''}${hidden ? ' off' : ''}${w.node.classList.contains('focus') ? ' ok' : ''}${w.panel.id === dockSel ? ' sel' : ''}`, 'data-id': w.panel.id, 'data-type': iconKey(w.panel), title: w.panel.title,
       onclick: () => {
         const act = chipClickAction({ minimized: !!w.panel.minimized, onScreen: !hidden, focused: chipPress.focusedAt(w.panel.id, windowFocused(w.node, document.activeElement)) });
         if (act === 'restore') { setMinimized(w.panel.id, false).catch((e) => ctx.toast(e.message, 'bad')); return; }
@@ -384,12 +380,11 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   const raise = (w) => { if (w.panel.placement === 'dock' && !dockOpen()) { openDock(); paintDock(); } focus(w); };
   // Show all: restore every hidden member and leave the last-focused one on top. Hide all: minimize the visible ones.
   async function showFolder(f) {
-    if (isViewOnly()) return;
     const plan = showPlan(folderMembers(f), focusHistory);
     try { for (const id of plan.restore) await setMinimized(id, false); } catch (e) { return toastBad(e); }
     const top = wins.get(plan.top); if (top && !top.panel.minimized) raise(top);
   }
-  const hideFolder = (f) => { if (!isViewOnly()) for (const id of hidePlan(folderMembers(f))) setMinimized(id, true).catch(toastBad); };
+  const hideFolder = (f) => { for (const id of hidePlan(folderMembers(f))) setMinimized(id, true).catch(toastBad); };
   const folderByName = (name) => groupsNow().folders.find((x) => x.name === name);
   function folderChip(f) {
     const members = f.ids.map((id) => wins.get(id)).filter(Boolean);
@@ -400,7 +395,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
         if (openFolder === f.name) closePop(); else { openFolder = f.name; popWait = null; paintChips(); }
       },
       ondblclick: () => { closePop(); renameFolder(f); } }, chipIcon('folder'), el('span', { class: 'nm' }, `${f.name} (${members.length})`));
-    if (!isViewOnly()) { btn.draggable = true; btn.addEventListener('dragstart', (e) => { dragFolder = f.name; e.dataTransfer.setData('text/x-hatch-folder', f.name); e.dataTransfer.effectAllowed = 'move'; }); btn.addEventListener('dragend', () => { dragFolder = null; clearMarks(); }); }
+    { btn.draggable = true; btn.addEventListener('dragstart', (e) => { dragFolder = f.name; e.dataTransfer.setData('text/x-hatch-folder', f.name); e.dataTransfer.effectAllowed = 'move'; }); btn.addEventListener('dragend', () => { dragFolder = null; clearMarks(); }); }
     dropOnChip(btn, f.name);
     return btn;
   }
@@ -411,21 +406,20 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
     pop?.remove(); pop = null;
     const f = groups.folders.find((x) => x.name === openFolder);
     if (!f || !anchor) { openFolder = null; popWait = null; return; }
-    const ro = isViewOnly();
     const slotN = slotNumber(slots, f.ids[0]);
     const subs = new Map(subNumbers(f.ids).map((x) => [x.id, x.n]));
     const rows = f.ids.map((id) => wins.get(id)).filter(Boolean).map((w) => {
       const sub = subs.get(w.panel.id);
       const row = el('div', { class: `frow${w.panel.minimized ? ' min' : ''}`, 'data-id': w.panel.id },
         ...(sub ? [el('span', { class: 'fnum', 'aria-hidden': 'true' }, slotN ? `${slotN}.${sub}` : String(sub))] : []),
-        el('button', { type: 'button', class: 'fgo', title: w.panel.minimized ? 'Restore' : 'Bring to front', disabled: ro && w.panel.minimized, onclick: () => {
+        el('button', { type: 'button', class: 'fgo', title: w.panel.minimized ? 'Restore' : 'Bring to front', onclick: () => {
           if (w.panel.minimized) setMinimized(w.panel.id, false).catch(toastBad);
           else raise(w);
           closePop(); paintChips();
         } }, w.panel.title + (w.panel.minimized ? ' (minimized)' : '')),
-        ...(ro ? [] : [el('button', { type: 'button', class: 'fout', title: 'Take out of the folder (back to the main bar)', onclick: () => setFolder([w.panel.id], null, { from: f.name }) }, '↗')]));
+        ...([el('button', { type: 'button', class: 'fout', title: 'Take out of the folder (back to the main bar)', onclick: () => setFolder([w.panel.id], null, { from: f.name }) }, '↗')]));
       draggable(row, w.panel.id);
-      if (!ro) { // reorder among this folder's rows: the upper half of a row drops before it, the lower half after it
+      { // reorder among this folder's rows: the upper half of a row drops before it, the lower half after it
         const half = (e) => { const r = row.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? 'before' : 'after'; };
         const mine = () => dragId && f.ids.includes(dragId) && dragId !== w.panel.id;
         row.addEventListener('dragover', (e) => { if (!mine()) return; e.preventDefault(); pop.querySelectorAll('.ins-before,.ins-after').forEach((n) => n.classList.remove('ins-before', 'ins-after')); row.classList.add(`ins-${half(e)}`); });
@@ -440,11 +434,11 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
       return row;
     });
     const mem = folderMembers(f); const anyShown = mem.some((m) => !m.minimized); const anyHidden = mem.some((m) => m.minimized);
-    const tools = ro ? [] : [el('div', { class: 'ftools' },
+    const tools = [el('div', { class: 'ftools' },
       el('button', { type: 'button', disabled: !anyHidden, title: 'Restore every member; the last-focused one ends up on top', onclick: () => { closePop(); paintChips(); showFolder(f); } }, 'Show all'),
       el('button', { type: 'button', disabled: !anyShown, title: 'Minimize every member', onclick: () => { closePop(); paintChips(); hideFolder(f); } }, 'Hide all'),
       el('button', { type: 'button', title: 'Members go back to the main bar; no window is closed', onclick: () => { closePop(); setFolder(f.ids, null, { from: f.name }); } }, 'Ungroup all'))];
-    const head = el('div', { class: 'fhead' }, el('span', { class: 'fname' }, f.name), ...(ro ? [] : [el('button', { type: 'button', class: 'frename', title: 'Rename this folder (double-click its chip does the same)', onclick: () => { closePop(); paintChips(); renameFolder(f); } }, 'Rename')]));
+    const head = el('div', { class: 'fhead' }, el('span', { class: 'fname' }, f.name), ...([el('button', { type: 'button', class: 'frename', title: 'Rename this folder (double-click its chip does the same)', onclick: () => { closePop(); paintChips(); renameFolder(f); } }, 'Rename')]));
     pop = el('div', { class: 'folderpop', role: 'dialog', 'aria-label': `Folder ${f.name}` }, head, ...rows, ...tools);
     document.body.append(pop);
     const r = anchor.getBoundingClientRect();
@@ -453,7 +447,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   document.addEventListener('pointerdown', (e) => { if (pop && !pop.contains(e.target) && !e.target.closest?.('.chip.folder')) { closePop(); paintChips(); } }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { closePop(); paintChips(); } });
   // Dropping in the empty part of the bar moves the chip to the end of the row; dropping on an open spot moves it there.
-  if (!isViewOnly()) {
+  {
     const dragging = () => (dragFolder ? { f: dragFolder } : looseDrag() ? winEntry(dragId) : null);
     const gapOf = (e) => e.target.closest?.('.chipgap');
     const slotOfGap = (g) => [...chips.children].indexOf(g);
@@ -561,7 +555,6 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   }
 
   async function setMinimized(id, minimized) {
-    if (isViewOnly()) return;
     const w = wins.get(id); if (!w) return;
     const before = w.panel;
     const fields = { minimized, ...(!minimized && { autoFocus: true }) };
@@ -585,7 +578,6 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   }
 
   async function requestClose(id) {
-    if (isViewOnly()) return false;
     const w = wins.get(id);
     if (!w) return false;
     if (w.view.beforeClose && !await w.view.beforeClose()) { w.view.focus?.(); return false; }
@@ -707,7 +699,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
     hide: (name) => { const f = folderByName(name); if (f) hideFolder(f); },
     rename: (name) => { const f = folderByName(name); if (f) renameFolder(f); },
     create: () => {
-      const w = focused(); if (!w || isViewOnly()) return ctx.toast('Focus a window first; it becomes the first member', 'info', 2000);
+      const w = focused(); if (!w) return ctx.toast('Focus a window first; it becomes the first member', 'info', 2000);
       const name = askFolderName('Name the new folder', freeFolderName([...wins.values()].map((x) => x.panel), current)); if (name) setFolder([w.panel.id], name, { isNew: true });
     },
   };
@@ -717,7 +709,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // Leader d: the title-bar dock/release button for the focused window. Returns 'dock', 'float', or null when no window is focused.
   function togglePlacement() {
     const w = focused();
-    if (!w || isViewOnly()) return null;
+    if (!w) return null;
     const to = w.panel.placement === 'dock' ? 'float' : 'dock';
     patch(w.panel.id, { placement: to }).catch((e) => ctx.toast(e.message, 'bad'));
     return to;
@@ -725,7 +717,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // Leader f: maximize or restore the focused floating window (page only, like the title-bar double-click).
   function toggleMaximize() {
     const w = focused();
-    if (!w || isViewOnly() || w.panel.placement !== 'float') return false;
+    if (!w || w.panel.placement !== 'float') return false;
     patch(w.panel.id, { maximized: !w.panel.maximized }).catch((e) => ctx.toast(e.message, 'bad')); return true;
   }
   // Leader u: every window of this workspace, in taskbar order; one is marked as the selection.
@@ -770,7 +762,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // Enter in the picker: restore a minimized window, otherwise bring the window to front like its chip does.
   function activate(id) {
     const w = wins.get(id); if (!w) return;
-    if (w.panel.minimized) { if (!isViewOnly()) setMinimized(id, false).catch((e) => ctx.toast(e.message, 'bad')); return; }
+    if (w.panel.minimized) { setMinimized(id, false).catch((e) => ctx.toast(e.message, 'bad')); return; }
     if (w.panel.placement === 'dock' && !dockOpen()) { openDock(); paintDock(); }
     focus(w); w.node.classList.add('flash'); setTimeout(() => w.node.classList.remove('flash'), 600);
   }
@@ -778,7 +770,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // Docked, minimized, maximized or hidden windows are left alone.
   function moveFocused(dir, step = 40) {
     const w = [...wins.values()].find((o) => shown(o) && o.node.classList.contains('focus'));
-    if (!w || isViewOnly() || w.panel.placement !== 'float' || w.panel.minimized || w.panel.maximized) return false;
+    if (!w || w.panel.placement !== 'float' || w.panel.minimized || w.panel.maximized) return false;
     const [dx, dy] = { h: [-1, 0], l: [1, 0], k: [0, -1], j: [0, 1] }[dir];
     const { x, y } = clampMove({ x: w.node.offsetLeft + dx * step, y: w.node.offsetTop + dy * step }, { w: w.node.offsetWidth, h: w.node.offsetHeight }, area());
     w.node.style.left = `${x}px`; w.node.style.top = `${y}px`;
@@ -788,7 +780,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // Leader Ctrl+h/j/k/l: grow or shrink the focused floating window (h/k shrink, l/j grow), clamped to the viewport, saved like a drag.
   function resizeFocused(dir, step = 40) {
     const w = focused();
-    if (!w || isViewOnly() || w.panel.placement !== 'float' || w.panel.minimized || w.panel.maximized) return false;
+    if (!w || w.panel.placement !== 'float' || w.panel.minimized || w.panel.maximized) return false;
     const [dw, dh] = { h: [-1, 0], l: [1, 0], k: [0, -1], j: [0, 1] }[dir];
     const { w: width, h: height } = clampResize({ x: w.node.offsetLeft, y: w.node.offsetTop }, { w: w.node.offsetWidth + dw * step, h: w.node.offsetHeight + dh * step }, area(), { minW: MIN_W, minH: MIN_H });
     w.node.style.width = `${width}px`; w.node.style.height = `${height}px`;
@@ -809,7 +801,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   const focusedTransparency = () => { const w = focused(); return w ? 100 - (w.panel.opacity ?? 100) : null; };
   function setTransparency(t) {
     const w = focused();
-    if (!w || isViewOnly()) return null;
+    if (!w) return null;
     const next = Math.max(OPA_MIN, Math.min(100, 100 - t));
     w.panel = { ...w.panel, opacity: next }; applyOpacity(w); save(w.panel.id, { opacity: next });
     return 100 - next;
@@ -819,7 +811,6 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   // Show desktop (leader Shift+d): minimize every floating window; again before anything changed: bring them back (see show-desktop.js).
   let desktopMemo = null;
   function showDesktop() {
-    if (isViewOnly()) return 'none';
     const panels = [...wins.values()].map((w) => w.panel);
     const plan = planShowDesktop(panels, current, desktopMemo, focusHistory);
     desktopMemo = null;
@@ -842,7 +833,6 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
     },
     // Leader u: restore the most recently minimized widget of this workspace; false when there is none.
     restoreNext() {
-      if (isViewOnly()) return false;
       const p = pickRestore([...wins.values()].map((w) => w.panel), minOrder, current); if (!p) return false;
       setMinimized(p.id, false).catch((e) => ctx.toast(e.message, 'bad')); return true;
     },

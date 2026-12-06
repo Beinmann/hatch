@@ -99,7 +99,6 @@ removing its files and its CLI case, palette entry and README bullet.
 | MCP server | bin/mcp.js | tested with a script client only | |
 | Skill package | .claude/skills/hatch | no | |
 | systemd unit printer | bin/hatch.js | text only | untested in systemd |
-| --view-only mirror and view token | src/server.js viewAllowed | yes | |
 | --root file confinement | src/files.js | tests only | |
 | Review fixes (two rounds) | various | tests, browser regression | keep |
 

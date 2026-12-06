@@ -11,9 +11,6 @@ test('one workspace: commands, progress, settings, new and rename; no switch ent
 test('two or more workspaces add Switch workspace', () => {
   assert.deepEqual(labels({ workspaces: 2 }), ['Commands', 'Settings', '-', 'New workspace', 'Switch workspace', 'Rename workspace']);
 });
-test('view-only mirrors drop the commands and workspace entries', () => {
-  assert.deepEqual(labels({ workspaces: 3, viewOnly: true }), ['Settings']);
-});
 test('entries keep the old button ids and show the shortcut hints', () => {
   const [pal, prog, set] = moreMenuItems({ progress: true });
   assert.deepEqual([pal.id, prog.id, set.id], ['palbtn', 'progressbtn', 'setbtn']);

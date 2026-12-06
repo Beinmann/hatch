@@ -3,17 +3,15 @@
 
 /** Entries in order; a null is a separator. `id` is the DOM id of the entry's button, `action` names what app.js runs. */
 // The Progress entry is hidden unless `progress` is true (app.js PROGRESS_UI).
-export function moreMenuItems({ workspaces = 1, viewOnly = false, shortcuts = {}, progress = false } = {}) {
+export function moreMenuItems({ workspaces = 1, shortcuts = {}, progress = false } = {}) {
   const items = [];
-  if (!viewOnly) items.push({ id: 'palbtn', label: 'Commands', hint: shortcuts.palette || 'Ctrl+Alt+P', action: 'palette' });
+  items.push({ id: 'palbtn', label: 'Commands', hint: shortcuts.palette || 'Ctrl+Alt+P', action: 'palette' });
   if (progress) items.push({ id: 'progressbtn', label: 'Progress', hint: shortcuts.progress || 'Ctrl+Shift+G', action: 'progress' });
   items.push({ id: 'setbtn', label: 'Settings', hint: '', action: 'settings' });
-  if (!viewOnly) {
-    items.push(null);
-    items.push({ id: 'wsnewbtn', label: 'New workspace', hint: '', action: 'ws-new' });
-    if (workspaces >= 2) items.push({ id: 'wsswitchbtn', label: 'Switch workspace', hint: '', action: 'ws-switch' });
-    items.push({ id: 'wsrenamebtn', label: 'Rename workspace', hint: '', action: 'ws-rename' });
-  }
+  items.push(null);
+  items.push({ id: 'wsnewbtn', label: 'New workspace', hint: '', action: 'ws-new' });
+  if (workspaces >= 2) items.push({ id: 'wsswitchbtn', label: 'Switch workspace', hint: '', action: 'ws-switch' });
+  items.push({ id: 'wsrenamebtn', label: 'Rename workspace', hint: '', action: 'ws-rename' });
   return items;
 }
 

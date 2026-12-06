@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { validateCommand, normalizePlan, promptFor } from '../src/ai-palette.js';
+import { validateCommand, normalizePlan, promptFor, buildContext } from '../src/ai-palette.js';
 import { startHatch, tmp } from './helpers.js';
 import { runClaude, claudeArgs, extractJson, ClaudeError } from '../src/claude-p.js';
 import { cleanCommitMessage, readAiSettings, normalizeBoardSuggestion, checkBoardRequest, AiError } from '../src/ai.js';
@@ -22,19 +22,20 @@ const gitMeta = JSON.parse(fs.readFileSync(path.join(GIT_DIR, 'widget.json'), 'u
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test User', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
 
 /** A fake `claude`: logs "args" (one per line) and stdin to <dir>/calls/N.{args,in}, prints the content of <dir>/reply (or exits 1 when <dir>/fail exists). */
-export function fakeClaude(reply = 'Add a thing') {
+export function fakeClaude(reply = 'Add a thing', { delayMs = 0 } = {}) {
   const dir = fs.realpathSync(tmp()); fs.mkdirSync(path.join(dir, 'calls'));
   const bin = path.join(dir, 'claude');
   fs.writeFileSync(bin, `#!/bin/sh
 d="$(dirname "$0")"; n=$(ls "$d/calls" | wc -l); n=$((n / 2 + 1))
 printf '%s\\n' "$@" > "$d/calls/$n.args"; cat > "$d/calls/$n.in"
+[ -e "$d/delay" ] && sleep "$(cat "$d/delay")"
 [ -e "$d/fail" ] && { echo "boom" >&2; exit 1; }
 cat "$d/reply"
 `, { mode: 0o755 });
-  fs.writeFileSync(path.join(dir, 'reply'), reply);
+  fs.writeFileSync(path.join(dir, 'reply'), reply); if (delayMs) fs.writeFileSync(path.join(dir, 'delay'), String(delayMs / 1000));
   const calls = () => fs.readdirSync(path.join(dir, 'calls')).filter((f) => f.endsWith('.args')).length;
   const call = (n = 1) => ({ args: fs.readFileSync(path.join(dir, 'calls', `${n}.args`), 'utf8').split('\n').slice(0, -1), input: fs.readFileSync(path.join(dir, 'calls', `${n}.in`), 'utf8') });
-  return { dir, bin, calls, call, setReply: (r) => fs.writeFileSync(path.join(dir, 'reply'), r), fail: () => fs.writeFileSync(path.join(dir, 'fail'), '') };
+  return { dir, bin, calls, call, setReply: (r) => fs.writeFileSync(path.join(dir, 'reply'), r), fail: () => fs.writeFileSync(path.join(dir, 'fail'), ''), setDelay: (ms) => (ms ? fs.writeFileSync(path.join(dir, 'delay'), String(ms / 1000)) : fs.rmSync(path.join(dir, 'delay'), { force: true })) };
 }
 export async function withFake(fake, fn) {
   const old = process.env.HATCH_CLAUDE; process.env.HATCH_CLAUDE = fake.bin;
@@ -108,7 +109,7 @@ test('commit-message: staged diff and recent subjects go to the model; the reply
   } finally { await h.close(); }
 });
 
-test('AI gating: off switch, limits gate and view-only links all refuse before any model call', async () => {
+test('AI gating: off switch, and limits gate refuse before any model call', async () => {
   const d = repo(); fs.writeFileSync(path.join(d, 'a.txt'), 'two\n'); const f = fakeClaude('Msg');
   let percent = 99;
   const h = await startHatch({ cwd: d, limitsProbe: async () => ({ fiveHour: { label: '5-hour', percent, resetsAt: null } }) });
@@ -119,9 +120,6 @@ test('AI gating: off switch, limits gate and view-only links all refuse before a
       const cfg = path.join(h.stateDir, 'config.json'); const c = JSON.parse(fs.readFileSync(cfg, 'utf8'));
       fs.writeFileSync(cfg, JSON.stringify({ ...c, ai: { enabled: false } }));
       r = await h.call('POST', '/api/ai/commit-message', {}); assert.equal(r.status, 403); assert.match(r.data.error, /switched off/);
-      fs.writeFileSync(cfg, JSON.stringify({ ...c, viewToken: 'viewer-token-for-ai-check' }));
-      const view = await fetch(`${h.base}/api/ai/commit-message`, { method: 'POST', headers: { 'x-token': 'viewer-token-for-ai-check', 'content-type': 'application/json' }, body: '{}' });
-      assert.equal(view.status, 403);
       assert.equal(f.calls(), 0);
     });
   } finally { await h.close(); }
@@ -189,12 +187,12 @@ test('board: /api/ai/board sends only the selection to the fake model, returns a
 test('palette validation: only allowlisted hatch commands, no code-running flags, no shell syntax needed', () => {
   assert.deepEqual(validateCommand(['widget', 'open', 'git']), { ok: true, argv: ['widget', 'open', 'git'], text: 'hatch widget open git' });
   assert.equal(validateCommand(['hatch', 'fx', 'rain', '--intensity', '30']).text, 'hatch fx rain --intensity 30', 'a leading hatch is tolerated');
-  assert.equal(validateCommand(['note', 'it\'s; rm -rf x']).text, "hatch note 'it'\\''s; rm -rf x'", 'text is quoted for display only; it is never run through a shell');
+  assert.equal(validateCommand(['term', 'it\'s; rm -rf x']).text, "hatch term 'it'\\''s; rm -rf x'", 'text is quoted for display only; it is never run through a shell');
   for (const bad of [['run', 'rm -rf /'], ['rm', '-rf', '/'], ['widget', 'rm', 'git'], ['widget', 'generate', 'x'], ['widget'], ['every', '5m', 'x'], ['term', 'a', '--cmd', 'x'], ['tasks', '--run', 'x'], ['host', 'a.html'], ['set', 'background', 'x.png'],
-    ['note', 'x', '--yes'], ['open', 'x', '--state', '/tmp/other'], ['workspace', 'close', 'a'], ['progress', 'set', '-'], [], 'widget open git', ['note', 'a\0b'], ['note', 5], ['fx', ...Array(40).fill('a')]]) {
+    ['term', 'x', '--yes'], ['widget', 'open', 'git', '--state', '/tmp/other'], ['note', 'x'], ['open', 'x'], ['panels'], ['files'], ['close', 'a'], ['notify', 'x'], ['grep', 'x'], ['workspace', 'close', 'a'], ['progress', 'set', '-'], [], 'widget open git', ['note', 'a\0b'], ['note', 5], ['fx', ...Array(40).fill('a')]]) {
     assert.equal(validateCommand(bad).ok, false, JSON.stringify(bad));
   }
-  const p = normalizePlan({ say: 'ok', commands: [['widget', 'open', 'git'], ['run', 'whoami'], ['fx', 'off'], 'nonsense', ...Array(8).fill(['panels'])] });
+  const p = normalizePlan({ say: 'ok', commands: [['widget', 'open', 'git'], ['run', 'whoami'], ['fx', 'off'], 'nonsense', ...Array(8).fill(['widget', 'list'])] });
   assert.deepEqual(p.commands.slice(0, 2).map((c) => c.text), ['hatch widget open git', 'hatch fx off']); assert.equal(p.commands.length, 6);
   assert.match(p.rejected[0].reason, /not a command the palette may run/); assert.ok(p.rejected.length >= 4);
   assert.throws(() => normalizePlan({}), /did not return a command list/);
@@ -202,13 +200,13 @@ test('palette validation: only allowlisted hatch commands, no code-running flags
 });
 
 test('palette: /api/ai/palette plans with the fake model (nothing runs); /api/ai/palette-run re-validates and runs approved commands without a shell', async () => {
-  const f = fakeClaude('```json\n{"say":"Opens git and a note","commands":[["widget","open","git"],["run","whoami"],["note","hello from the palette","--title","Hi"]]}\n```');
+  const f = fakeClaude('```json\n{"say":"Opens git and a note","commands":[["widget","open","git"],["run","whoami"],["set","transparency","40"]]}\n```');
   const h = await startHatch({ limitsProbe: okLimits });
   try {
     await withFake(f, async () => {
       const r = await h.call('POST', '/api/ai/palette', { text: 'open git and a note' });
       assert.equal(r.status, 200); assert.equal(r.data.say, 'Opens git and a note');
-      assert.deepEqual(r.data.commands.map((c) => c.text), ['hatch widget open git', "hatch note 'hello from the palette' --title Hi"]);
+      assert.deepEqual(r.data.commands.map((c) => c.text), ['hatch widget open git', 'hatch set transparency 40']);
       assert.equal(r.data.rejected.length, 1); assert.match(r.data.rejected[0].reason, /run/);
       assert.match(f.call(1).input, /open git and a note/); assert.deepEqual(f.call(1).args.slice(0, 5), ['-p', '--model', 'haiku', '--tools', '']);
       assert.equal((await h.call('GET', '/api/panels')).data.length, 0, 'planning changes nothing');
@@ -217,13 +215,37 @@ test('palette: /api/ai/palette plans with the fake model (nothing runs); /api/ai
       f.setReply('no json here'); assert.equal((await h.call('POST', '/api/ai/palette', { text: 'x' })).status, 502);
     });
     // the page sends back only what the user confirmed; the server still refuses anything off the list
-    const bad = await h.call('POST', '/api/ai/palette-run', { commands: [['note', 'x'], ['run', 'touch /tmp/hatch-should-not-exist']] });
+    const bad = await h.call('POST', '/api/ai/palette-run', { commands: [['widget', 'open', 'git'], ['run', 'touch /tmp/hatch-should-not-exist']] });
     assert.equal(bad.status, 403); assert.match(bad.data.error, /refused/); assert.equal((await h.call('GET', '/api/panels')).data.length, 0, 'one bad command stops the whole batch');
     assert.equal((await h.call('POST', '/api/ai/palette-run', { commands: [] })).status, 400);
-    const ok = await h.call('POST', '/api/ai/palette-run', { commands: [['note', 'hello from the palette', '--title', 'Hi']] });
+    const ok = await h.call('POST', '/api/ai/palette-run', { commands: [['widget', 'open', 'sysinfo']] });
     assert.equal(ok.status, 200, JSON.stringify(ok.data)); assert.equal(ok.data.results[0].code, 0);
-    const panels = (await h.call('GET', '/api/panels')).data; assert.equal(panels.length, 1); assert.equal(panels[0].type, 'note');
-    const fail = await h.call('POST', '/api/ai/palette-run', { commands: [['close', 'no-such-window'], ['note', 'never runs']] });
+    const panels = (await h.call('GET', '/api/panels')).data; assert.equal(panels.length, 1);
+    const fail = await h.call('POST', '/api/ai/palette-run', { commands: [['widget', 'close', 'no-such-widget-xyz'], ['set', 'transparency', '40']] });
     assert.equal(fail.data.results.length, 1, 'stops at the first failure'); assert.notEqual(fail.data.results[0].code, 0);
+    assert.equal((await h.call('POST', '/api/ai/palette-run', { commands: [['note', 'not in the prototype scope']] })).status, 403);
+  } finally { await h.close(); }
+});
+
+test('palette context: settings, open windows and folders only; the prompt carries it, terminal contents never', () => {
+  const ctx = buildContext({ snapshot: { transparency: 30, windowTransparency: 0, fx: { effect: 'rain', intensity: 50 }, background: { mode: 'fill' }, panels: [{ id: 'p1', type: 'note', title: 'Todo\nlist', props: { markdown: 'SECRET' } }] }, bookmarks: [{ name: 'proj', path: '/work/proj' }, { bad: 1 }], cwd: '/work/here', root: null });
+  assert.deepEqual(ctx.settings, { transparency: 30, 'window-transparency': 0, fx: 'rain', 'background-mode': 'fill' });
+  assert.deepEqual(ctx.panels, [{ id: 'p1', type: 'note', title: 'Todo list' }]); assert.deepEqual(ctx.dirs, ['/work/here', '/work/proj']);
+  const prompt = promptFor('make it blue', '/work/here', ctx);
+  assert.match(prompt, /\/work\/proj/); assert.match(prompt, /Todo list/); assert.doesNotMatch(prompt, /SECRET/);
+  assert.match(prompt, /set transparency/); assert.doesNotMatch(prompt, /- note /);
+});
+
+test('palette: a cancelled request kills the model call and frees the AI slot', async () => {
+  const f = fakeClaude('```json\n{"commands":[]}\n```', { delayMs: 10000 });
+  const h = await startHatch({ limitsProbe: okLimits });
+  try {
+    await withFake(f, async () => {
+      const ctl = new AbortController(); const p = fetch(`${h.base}/api/ai/palette`, { method: 'POST', headers: { 'x-token': h.hatch.token, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'make it rain a lot' }), signal: ctl.signal }).catch((e) => e.name);
+      await new Promise((r) => setTimeout(r, 800)); ctl.abort(); assert.equal(await p, 'AbortError');
+      f.setReply('```json\n{"commands":[["fx","off"]]}\n```'); f.setDelay(0);
+      let r; for (let i = 0; i < 20; i++) { r = await h.call('POST', '/api/ai/palette', { text: 'again please now' }); if (r.status !== 429) break; await new Promise((x) => setTimeout(x, 250)); }
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+    });
   } finally { await h.close(); }
 });

@@ -1,10 +1,10 @@
-import { el, isViewOnly } from '../util.js';
+import { el } from '../util.js';
 import { renderMarkdown } from '../md.js';
 
 // Double-click edits; Ctrl+Enter or leaving the note saves. Failed/conflicting saves retain the draft.
 export default {
   create(panel, ctx) {
-    const root = el('div', { class: 'note', title: isViewOnly() ? 'View-only note' : 'Double-click to edit' });
+    const root = el('div', { class: 'note', title: 'Double-click to edit' });
     let current = panel; let editing = false; let destroyed = false; let saving = false; let checking = false;
     let draft; let base = ''; let pending = null; let saveBtn; let cancelBtn; let status;
     const dirty = () => editing && (draft.value !== base || (current.props.markdown !== base && draft.value !== current.props.markdown));
@@ -15,8 +15,8 @@ export default {
       const pre = code.parentElement; pre.style.position = 'relative';
       const text = code.textContent.replace(/^\$ /gm, '');
       const cwd = ctx.cwd(); const key = `${cwd}\0${text}`;
-      const button = el('button', { type: 'button', title: 'Run this block in an output window', disabled: isViewOnly() || runningBlocks.has(key), style: 'position:absolute;right:6px;top:6px;padding:0 8px', onclick: async () => {
-        if (destroyed || isViewOnly() || runningBlocks.has(key)) return;
+      const button = el('button', { type: 'button', title: 'Run this block in an output window', disabled: runningBlocks.has(key), style: 'position:absolute;right:6px;top:6px;padding:0 8px', onclick: async () => {
+        if (destroyed || runningBlocks.has(key)) return;
         runningBlocks.add(key); button.disabled = true;
         try {
           const r = await ctx.api('POST', '/api/runs', { cmd: text, cwd });
@@ -27,9 +27,9 @@ export default {
       pre.append(button);
     });
     const wireChecks = () => root.querySelectorAll('input[type=checkbox]').forEach((box, n) => {
-      box.disabled = checking || isViewOnly(); box.style.cursor = 'pointer';
+      box.disabled = checking; box.style.cursor = 'pointer';
       box.addEventListener('change', async () => {
-        if (destroyed || isViewOnly() || checking) return;
+        if (destroyed || checking) return;
         const original = current.props.markdown; let i = -1; let fenced = false;
         const markdown = original.split('\n').map((line) => {
           if (/^\s*```/.test(line)) { fenced = !fenced; return line; }
@@ -67,7 +67,7 @@ export default {
       return pending;
     };
     root.addEventListener('dblclick', (event) => {
-      if (destroyed || isViewOnly() || editing || checking || event.target.closest('button,input,a')) return;
+      if (destroyed || editing || checking || event.target.closest('button,input,a')) return;
       editing = true; base = current.props.markdown;
       draft = el('textarea', { class: 'editarea', style: 'width:100%;min-height:120px;flex:1', spellcheck: 'false', 'aria-label': 'Note markdown' });
       draft.value = base;

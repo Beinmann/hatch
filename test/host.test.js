@@ -45,7 +45,7 @@ test('hatch host: POST /api/host, then the page and its assets are served; nothi
   } finally { await h.close(); }
 });
 
-test('hosted pages need the token; the ?t= link logs in; a view token may read but not host', async () => {
+test('hosted pages need the token; the ?t= link logs in; an old view token in config.json is not a login', async () => {
   const { site: s } = site(); const h = await startHatch();
   try {
     const r = await h.call('POST', '/api/host', { file: path.join(s, 'page.html') });
@@ -56,9 +56,7 @@ test('hosted pages need the token; the ?t= link logs in; a view token may read b
     assert.equal((await get(h.base, r.data.path, { cookie })).status, 200, 'cookie from the link opens the page and its assets');
     const view = 'v'.repeat(32); const cfgFile = path.join(h.stateDir, 'config.json');
     fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), viewToken: view }));
-    assert.equal((await get(h.base, r.data.path, { 'x-token': view })).status, 200);
-    const post = await fetch(`${h.base}/api/host`, { method: 'POST', headers: { 'x-token': view, 'content-type': 'application/json' }, body: JSON.stringify({ file: path.join(s, 'page.html') }) });
-    assert.equal(post.status, 403);
+    assert.equal((await get(h.base, r.data.path, { 'x-token': view })).status, 401);
   } finally { await h.close(); }
 });
 
@@ -104,10 +102,10 @@ test('hosted pages can be listed and stopped (full token only)', async () => {
     const first = l.find((x) => x.id === a.id);
     assert.equal(first.entry, 'page.html'); assert.equal(first.path, a.path); assert.equal(first.dir, fs.realpathSync(s));
     const tok = { 'x-token': h.hatch.token };
-    // a view token can neither list nor stop
+    // an old view token cannot list or stop either
     const view = 'v'.repeat(32); const cfgFile = path.join(h.stateDir, 'config.json');
     fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), viewToken: view }));
-    for (const [m, route] of [['GET', '/api/host'], ['DELETE', `/api/host/${a.id}`], ['DELETE', '/api/host']]) assert.equal((await fetch(h.base + route, { method: m, headers: { 'x-token': view } })).status, 403, `${m} ${route}`);
+    for (const [m, route] of [['GET', '/api/host'], ['DELETE', `/api/host/${a.id}`], ['DELETE', '/api/host']]) assert.equal((await fetch(h.base + route, { method: m, headers: { 'x-token': view } })).status, 401, `${m} ${route}`);
     assert.equal((await get(h.base, a.path, tok)).status, 200, 'refused requests stopped nothing');
     // stop one
     assert.equal((await h.call('DELETE', `/api/host/${a.id}`)).status, 200);
@@ -150,22 +148,18 @@ test('hatch host list / stop CLI; a file named list needs ./list', async () => {
   } finally { await h.close(); }
 });
 
-test('POST /api/host sends open-hosted to full clients only, honours ws and open:false', async () => {
+test('POST /api/host sends open-hosted to browsers only, honours ws and open:false', async () => {
   const { readSse } = await import('./helpers.js');
   const { site: s } = site(); const h = await startHatch();
   try {
-    const view = 'v'.repeat(32); const cfgFile = path.join(h.stateDir, 'config.json');
-    fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), viewToken: view }));
     const none = (e) => e.some((x) => x.event === 'open-hosted');
     const full = readSse(`${h.base}/api/events?cid=f1`, { 'x-token': h.hatch.token }, none, 1500);
-    const watch = readSse(`${h.base}/api/events?cid=v1`, { 'x-token': view }, none, 1500);
     await new Promise((r) => setTimeout(r, 300));
     const file = path.join(s, 'page.html');
     assert.equal((await h.call('POST', '/api/host', { file, open: false })).data.opened, 0);
     assert.equal((await h.call('POST', '/api/host', { file, ws: 'elsewhere' })).data.opened, 0, 'no tab shows that workspace');
-    const r = await h.call('POST', '/api/host', { file }); assert.equal(r.data.opened, 1, 'the view-only stream is not counted');
+    const r = await h.call('POST', '/api/host', { file }); assert.equal(r.data.opened, 1);
     const got = (await full).filter((x) => x.event === 'open-hosted').map((x) => JSON.parse(x.data));
     assert.equal(got.length, 1); assert.equal(got[0].path, r.data.path); assert.match(got[0].id, /^[0-9a-f]{12}$/);
-    assert.equal((await watch).filter((x) => x.event === 'open-hosted').length, 0);
   } finally { await h.close(); }
 });

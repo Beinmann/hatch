@@ -285,31 +285,14 @@ test('client errors are logged to the server log and rate limited', async () => 
   } finally { await h.close(); }
 });
 
-test('view-only: watching works, anything that changes or reads the box is 403', { skip: !hasPython }, async () => {
-  const h = await startHatch({ viewOnly: true });
-  try {
-    for (const [m, r, body] of [['GET', '/api/health'], ['GET', '/api/info'], ['GET', '/api/panels'], ['GET', '/api/progress'], ['GET', '/api/term'], ['GET', '/api/widgets'], ['POST', '/api/clientlog', {}]]) assert.equal((await h.call(m, r, body)).status, 200, `${m} ${r} allowed`);
-    assert.equal((await fetch(`${h.base}/`, { headers: { 'x-token': h.hatch.token } })).status, 200, 'the page itself loads');
-    for (const [m, r, body] of [['POST', '/api/term/input', { data: 'rm -rf x\n' }], ['POST', '/api/term/resize', { cols: 80, rows: 24 }], ['POST', '/api/panels', { type: 'note', props: { markdown: 'x' } }], ['POST', '/api/runs', { cmd: 'id' }], ['GET', '/api/fs/read?path=/etc/hostname'], ['GET', '/api/fs/list?path=/'], ['PUT', '/api/fs/write', { path: '/tmp/x', text: '' }], ['POST', '/api/notify', { text: 'x' }], ['GET', '/api/runs'], ['GET', '/api/git/status'], ['GET', '/api/file?path=/x.png'], ['GET', '/proxy/80/'], ['POST', '/api/term/windows/new', {}], ['GET', '/api/report'], ['GET', '/api/ports'], ['PUT', '/api/commands', []], ['POST', '/api/upload', 'x']]) assert.equal((await h.call(m, r, body)).status, 403, `${m} ${r} refused`);
-    assert.equal((await h.call('GET', '/api/info')).data.viewOnly, true);
-  } finally { await h.close(); }
-});
-
-test('view token: a second token that only gets the view-only subset; cookie login; revoke; same instance', { skip: !hasPython }, async () => {
-  const fsm = await import('node:fs'); const pth = await import('node:path'); const { spawnSync } = await import('node:child_process'); const { fileURLToPath } = await import('node:url');
+test('the removed watch-only flags print a short error and a stale view token is ignored', async () => {
+  const { spawnSync } = await import('node:child_process'); const { fileURLToPath } = await import('node:url');
   const h = await startHatch(); const HATCH = fileURLToPath(new URL('../bin/hatch-server.js', import.meta.url));
   try {
-    const url = spawnSync('node', [HATCH, 'url', '--view', '--state', h.stateDir], { encoding: 'utf8' }).stdout; const vt = /\?t=(\w+)/.exec(url)[1];
-    assert.notEqual(vt, h.hatch.token); assert.match(url, /Watch-only/);
-    assert.equal(spawnSync('node', [HATCH, 'url', '--view', '--state', h.stateDir], { encoding: 'utf8' }).stdout.includes(vt), true, 'the same view token is shown again');
-    const view = (m, r, b) => fetch(h.base + r, { method: m, headers: { 'x-token': vt, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
-    assert.equal((await view('GET', '/api/panels')).status, 200); assert.equal((await view('GET', '/api/info').then((r) => r.json())).viewOnly, true);
-    for (const [m, r, b] of [['POST', '/api/term/input', { data: 'x' }], ['POST', '/api/runs', { cmd: 'id' }], ['GET', '/api/fs/list?path=/'], ['POST', '/api/panels', { type: 'note', props: { markdown: 'x' } }]]) assert.equal((await view(m, r, b)).status, 403, `${m} ${r}`);
-    assert.equal((await h.call('GET', '/api/info')).data.viewOnly, false, 'the full token is unaffected');
-    const login = await fetch(`${h.base}/?t=${vt}`, { redirect: 'manual' }); assert.equal(login.status, 302); assert.match(login.headers.get('set-cookie'), new RegExp(vt));
-    const snap = await readSse(`${h.base}/api/events`, { cookie: `hatch_token=${vt}` }, (e) => e.length > 0); assert.equal(JSON.parse(snap[0].data).info.viewOnly, true, 'the page learns it is a viewer');
-    assert.equal((await fetch(`${h.base}/api/health`, { headers: { 'x-token': 'x'.repeat(32) } })).status, 401);
-    spawnSync('node', [HATCH, 'url', '--revoke-view', '--state', h.stateDir]); assert.equal((await view('GET', '/api/panels')).status, 401, 'a revoked view token stops working at once');
+    for (const flag of ['--view', '--revoke-view', '--view-only']) {
+      const r = spawnSync('node', [HATCH, 'url', flag, '--state', h.stateDir], { encoding: 'utf8' });
+      assert.notEqual(r.status, 0); assert.match(r.stderr, new RegExp(`${flag} was removed`));
+    }
   } finally { await h.close(); }
 });
 
@@ -377,51 +360,6 @@ test('--tmux-status mirrors the running progress step into this session\'s statu
     // without the flag nothing is touched
     const plain = await startHatch({ session: `${name}p`, attach: null }); try { await plain.call('GET', '/api/term'); await plain.call('PUT', '/api/progress/steps', [{ id: 'a', title: 'x', status: 'running' }]); await new Promise((r) => setTimeout(r, 400)); assert.doesNotMatch((() => { try { return plain.hatch.term.tmux(['show-options', '-t', `${name}p`, 'status-right']); } catch { return ''; } })(), /now:/); } finally { await plain.close(); try { plain.hatch.term.tmux(['kill-session', '-t', `${name}p`]); } catch { /* gone */ } }
   } finally { await h.close(); try { h.hatch.term.tmux(['kill-session', '-t', name]); } catch { /* gone */ } }
-});
-
-test('view links can watch existing run and extra-terminal streams without gaining file or command access', { skip: !hasPython }, async () => {
-  const h = await startHatch();
-  try {
-    const file = path.join(h.stateDir, 'config.json');
-    const config = JSON.parse(fs.readFileSync(file, 'utf8')); config.viewToken = 'viewer-token-for-stream-check'; fs.writeFileSync(file, JSON.stringify(config));
-    const headers = { 'x-token': config.viewToken };
-    const run = (await h.call('POST', '/api/runs', { cmd: 'printf viewer-output' })).data;
-    const events = await readSse(`${h.base}/api/runs/${run.id}/stream`, headers, list => list.some(event => event.event === 'exit'));
-    assert.match(events.filter(event => event.event !== 'exit').map(event => Buffer.from(event.data, 'base64').toString()).join(''), /viewer-output/);
-    assert.equal((await fetch(`${h.base}/api/runs`, { headers })).status, 403);
-    assert.equal((await fetch(`${h.base}/api/fs/list?path=/`, { headers })).status, 403);
-    assert.equal((await fetch(`${h.base}/api/runs/${run.id}`, { method: 'DELETE', headers })).status, 403);
-    assert.equal((await fetch(`${h.base}/api/runs`, { method: 'POST', headers, body: '{"cmd":"true"}' })).status, 403);
-    assert.equal((await fetch(`${h.base}/api/term`, { headers }).then(response => response.json())).viewOnly, true);
-    assert.equal((await fetch(`${h.base}/api/pterm/not-created/stream`, { headers })).status, 404, 'a viewer cannot create an arbitrary named terminal');
-    await h.call('POST', '/api/pterm/watchtest', {});
-    await h.call('POST', '/api/pterm/watchtest/input', { data: 'extra-view-output\n' });
-    const extra = await readSse(`${h.base}/api/pterm/watchtest/stream`, headers, list => list.some(event => ['message', 'replay'].includes(event.event)));
-    assert.ok(extra.some(event => ['message', 'replay'].includes(event.event)));
-    assert.equal((await fetch(`${h.base}/api/pterm/watchtest`, { method: 'POST', headers, body: '{}' })).status, 403);
-    assert.equal((await fetch(`${h.base}/api/pterm/watchtest/input`, { method: 'POST', headers, body: '{"data":"x"}' })).status, 403);
-  } finally { await h.close(); }
-});
-
-test('revoking a view token closes run and extra-terminal watch streams', { skip: !hasPython }, async () => {
-  const h = await startHatch(); const controller = new AbortController(); let deadline;
-  try {
-    const file = path.join(h.stateDir, 'config.json'); const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    config.viewToken = 'viewer-token-for-revoke-check'; fs.writeFileSync(file, JSON.stringify(config));
-    const run = (await h.call('POST', '/api/runs', { cmd: 'sleep 30' })).data;
-    await h.call('POST', '/api/pterm/revoketest', {});
-    const routes = [`/api/runs/${run.id}/stream`, '/api/pterm/revoketest/stream'];
-    const streams = await Promise.all(routes.map(route => fetch(h.base + route, { headers: { 'x-token': config.viewToken }, signal: controller.signal })));
-    assert.ok(streams.every(response => response.status === 200));
-    deadline = setTimeout(() => controller.abort(), 7000);
-    const endings = streams.map(async response => {
-      try { for await (const chunk of response.body) { /* drain until revocation closes the stream */ } }
-      catch (error) { if (controller.signal.aborted) throw error; }
-    });
-    delete config.viewToken; fs.writeFileSync(file, JSON.stringify(config));
-    await Promise.all(endings); assert.equal(controller.signal.aborted, false);
-    assert.equal((await h.call('GET', '/api/health')).status, 200, 'owner access remains usable');
-  } finally { clearTimeout(deadline); controller.abort(); await h.close(); }
 });
 
 test('trash panel: opens, and the API it uses lists newest first and restores', async () => {

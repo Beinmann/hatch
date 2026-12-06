@@ -1,5 +1,5 @@
 // files panel (Emacs dired / VS Code explorer, small): browse the box, open images and text files, download, drop files to upload.
-import { el, isViewOnly } from '../util.js';
+import { el } from '../util.js';
 import { copyText } from '../terminal.js';
 
 import { IMG, PREVIEW_DELAY, isHiddenToggleKey, previewTarget, previewUrl } from './files-preview.js';
@@ -10,7 +10,6 @@ const join = (dir, name) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
 export default {
   create(panel, ctx) {
-    if (isViewOnly()) return { el: el('div', { class: 'muted pad' }, 'File browsing is unavailable in view-only mode.'), update() {}, destroy() {} };
     const crumbs = el('div', { class: 'crumbs' });
     const tools = el('div', { class: 'crumbs', style: 'border-bottom:1px solid var(--line);gap:6px' });
     const act = async (route, body, okMsg, folder) => {

@@ -94,9 +94,10 @@ export function mergeOptions(saved, supplied) {
   const key = (arg) => arg.split('=')[0];
   const replaced = new Set(supplied.filter((a) => a.startsWith('--')).map(key));
   const result = [];
-  const boolean = new Set(['--view-only', '--tmux-status']);
+  const boolean = new Set(['--tmux-status']);
   for (let i = 0; i < saved.length; i++) {
     const arg = saved[i];
+    if (arg === '--view-only') continue; // the watch-only mode was removed; an old saved setting must not block a restart
     const takesValue = arg.startsWith('--') && !arg.includes('=') && !boolean.has(arg);
     if (replaced.has(key(arg))) { if (takesValue) i++; continue; }
     result.push(arg); if (takesValue && saved[i + 1] !== undefined) result.push(saved[++i]);

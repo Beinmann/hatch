@@ -171,7 +171,7 @@ other
   notify "text" [--level info|warn|done]
   upload-dir                        where pasted images land
   doctor                            check tmux, python3, node, server
-  panic                             emergency: end all logins, roll the token, remove the view token and pending links (same as hatch-server panic)
+  panic                             emergency: end all logins, roll the token, remove any leftover view token and pending links (same as hatch-server panic)
 window options: --size WIDTHxHEIGHT, --full (or --fullscreen), --no-focus
 options: --state DIR, --ws WORKSPACE (windows opened by this command go there; default $HATCH_WORKSPACE, set in each workspace's terminals, else main), --json (listings), --help`;
 

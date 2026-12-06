@@ -234,8 +234,6 @@ html #taskbar,html.has-bg #taskbar,html.has-tr #taskbar{background:var(--surface
 #welcome{position:absolute;right:18px;bottom:18px;width:min(340px,80%);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;box-shadow:0 6px 24px #0004;z-index:4;font-size:13px} #welcome[hidden]{display:none}
 #welcome h3{margin:0 0 6px;font-size:14px;display:flex;justify-content:space-between} #welcome ul{margin:0 0 8px;padding-left:18px} #welcome li{margin:2px 0} #welcome .row{display:flex;gap:6px;flex-wrap:wrap}
 body.zen #welcome{display:none}
-body.viewonly #bar::after{content:'VIEW ONLY';font:600 11px var(--mono);letter-spacing:.1em;color:var(--warn);border:1px solid var(--warn);border-radius:3px;padding:2px 8px;margin-left:8px}
-body.viewonly #keys,body.viewonly #hint,body.viewonly #welcome{display:none!important}
 
 /* Compact chrome keeps the terminal as the working surface. */
 #bar{gap:8px;padding:5px 10px;min-height:36px;flex-wrap:nowrap;font-size:12px}
@@ -309,7 +307,6 @@ body.zen #progress-strip{display:none}
 .image-error{padding:10px 12px;font-size:12px;overflow-wrap:anywhere}
 @media(max-width:500px){.image-dimensions{display:none}}
 
-body.viewonly .win .tb button,body.viewonly .win .rz,body.viewonly .win .rz-edge{display:none}
 
 /* leader key: hint while armed, window numbers on the title bars, selected minimized chip */
 #leaderhint{position:fixed;left:8px;bottom:6px;z-index:60;max-width:calc(100vw - 16px);padding:3px 10px;border:1px solid var(--accent);border-radius:4px;background:var(--surface);color:var(--text,inherit);font:12px var(--mono);box-shadow:0 4px 16px #0005} #leaderhint[hidden]{display:none}
