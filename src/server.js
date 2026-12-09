@@ -39,7 +39,7 @@ import { acquireLock } from './instance-guard.js';
 import { createConfigGuard } from './config-guard.js';
 import { createSessions } from './sessions.js';
 import { createLimiter, clientKey } from './rate-limit.js';
-import { loginPage, loginNeededPage, createCodes } from './login.js';
+import { loginPage, loginNeededPage, createCodes, looksLikeCode } from './login.js';
 import { rotateTokenFile, readTokenAge, hasViewToken } from './token.js';
 import { collectWarnings, outdatedWidgetNames } from './warnings.js';
 import { createHostSecrets, HOST_SECRET_RE } from './host-secrets.js';
@@ -593,7 +593,8 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
       if (m === 'POST') {
         const wait = limiter.wait(key); if (wait) return tooMany(res, wait, false);
         const byCode = code !== null; // a code typed in the code form, or the token
-        if (byCode ? codes.use(code) : tokenOk(token, cfg.token)) { limiter.success(key); log(`login: new session from ${key} (${byCode ? 'one-time code' : 'token'})`); return startSession(req, res, 303, '/'); }
+        // A valid code typed into the token field works too (same single use, expiry and limiter); only code-shaped input is tried as a code.
+        if (byCode ? codes.use(code) : (tokenOk(token, cfg.token) || (looksLikeCode(token) && codes.use(token)))) { limiter.success(key); log(`login: new session from ${key} (${byCode ? 'one-time code' : 'token'})`); return startSession(req, res, 303, '/'); }
         countFail(key, byCode ? 'login code' : 'login form');
         return page(401, byCode ? 'That code did not work: it was already used or has expired. Run `hatch-server code` for a new one.' : 'That token did not work.', byCode ? 'code' : 'token');
       }

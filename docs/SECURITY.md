@@ -60,7 +60,9 @@ trust, not a hardened service.
   total, from any address**, cancel the pending code (you must issue a new one); the server log says so, without the code. The
   per-address limiter below applies as well, and the page gives the same generic message whether a code was wrong, used,
   expired or cancelled. To cancel an unused code run `hatch-server code --revoke`; a restart, `rotate-token` and `panic` also
-  end it. `hatch-server url --once` and `--revoke-once` still work as aliases and print a note that `code` replaces them.
+  end it. A valid code is also accepted when typed into the normal token field (only input shaped like a code is tried as one, so a mistyped
+  token does not use up the code's 5 attempts); it is the same single use, expiry, attempt cap and per-address limiter, and a failure there gives
+  the usual "That token did not work" page. `hatch-server url --once` and `--revoke-once` still work as aliases and print a note that `code` replaces them.
 - **Rate limit.** Wrong tokens from one client address (the socket address) lock that address out after 5 failures, for 30
   seconds, doubling with every further failure up to 15 minutes, forgotten after 15 quiet minutes; a log line records each
   lockout. It covers the login form, the `x-token` header, `?t=` and one-time codes. While locked out the token is not even

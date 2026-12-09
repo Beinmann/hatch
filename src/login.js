@@ -27,6 +27,9 @@ export const CODE_MAX_FAILS = 5;
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 /** What a typed code is compared as: upper case, only letters and digits (spaces, dashes and the like are dropped). */
 export const normalizeCode = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** True when a typed value has the shape of a login code (8 symbols of the alphabet once normalised). Only that shape is ever tried as a code,
+ *  so a mistyped token does not eat into the 5-attempt budget of a pending code. The shape is public (see the docs), so this tells nothing. */
+export const looksLikeCode = (s) => typeof s === 'string' && normalizeCode(s).length === CODE_LENGTH && [...normalizeCode(s)].every((c) => CODE_ALPHABET.includes(c));
 /** The one-time login code, typed into the open login page (the owner's browser often reaches the server under another address than the box
  *  knows, so a link would point at the wrong place). 8 symbols of a 32-symbol alphabet = 40 random bits (crypto.randomInt: no modulo bias),
  *  shown as ABCD-EFGH. Because it is short, guessing is capped: CODE_MAX_FAILS wrong attempts in total, from any address, burn the pending code
