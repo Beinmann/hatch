@@ -3,6 +3,7 @@
 // config.json says otherwise (`"ai": { "enabled": false, "model": "...", "maxBudgetUsd": 0.05 }`, read per call); text
 // (diffs, cards) is sent only because a button was pressed; the Claude limits probe gates calls when the 5-hour window is nearly used.
 import { execFile } from 'node:child_process';
+import { gitSafeArgs } from './git-safe.js';
 import fs from 'node:fs';
 import { runClaude, ClaudeError, extractJson, DEFAULT_MODEL, DEFAULT_BUDGET_USD } from './claude-p.js';
 
@@ -23,7 +24,7 @@ export function readAiSettings(configFile) {
 }
 
 const git = (cwd, args) => new Promise((resolve) => {
-  execFile('git', ['--no-optional-locks', '-c', 'core.quotePath=false', '-c', 'color.ui=false', '-C', cwd, ...args], { maxBuffer: 8 << 20, timeout: 20000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+  execFile('git', gitSafeArgs(['--no-optional-locks', '-c', 'core.quotePath=false', '-c', 'color.ui=false', '-C', cwd, ...args]), { maxBuffer: 8 << 20, timeout: 20000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
     (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || '') }));
 });
 

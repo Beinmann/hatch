@@ -100,3 +100,11 @@ trust, not a hardened service.
 ## Reporting
 
 Please report problems privately to the repository owner rather than in a public issue.
+
+## Git in untrusted repositories
+A repository's `.git/config` is data from whoever made it. `core.fsmonitor` can name a command that git runs on `status`, `diff` and similar,
+so opening a git widget or panel on a cloned repo you do not trust could run code. Every read-only git call Hatch makes (git panel,
+git and git-history widgets, quick finder, commit-message and history helpers, `hatch diff`, `hatch log`) therefore passes
+`-c core.fsmonitor=false -c core.hooksPath=/dev/null -c protocol.ext.allow=never`, from one helper (`src/git-safe.js`). Commit and push
+keep your hooks (you asked for them) but still get the fsmonitor and transport flags. Your own terminal is not touched: plain `git`
+typed there behaves as it always did.

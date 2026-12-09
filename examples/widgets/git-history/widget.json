@@ -9,13 +9,13 @@
    "kind": "exec",
    "everyMs": 5000,
    "maxBytes": 262144,
-   "cmd": "cd {{cwd}} 2>/dev/null || { echo @@nodir; exit 0; }\ng='git --no-optional-locks -c core.fsmonitor=false -c core.quotePath=false -c color.ui=false'\ntop=$($g rev-parse --show-toplevel 2>/dev/null) || { echo @@norepo; exit 0; }\necho \"@@top $top\"; echo \"@@head $($g symbolic-ref -q --short HEAD)\"\necho @@log; $g log --all --topo-order -n 300 --format='%H%x1f%P%x1f%ct%x1f%an%x1f%D%x1f%s' -- 2>/dev/null\n"
+   "cmd": "cd {{cwd}} 2>/dev/null || { echo @@nodir; exit 0; }\ng='git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c protocol.ext.allow=never --no-optional-locks -c core.quotePath=false -c color.ui=false'\ntop=$($g rev-parse --show-toplevel 2>/dev/null) || { echo @@norepo; exit 0; }\necho \"@@top $top\"; echo \"@@head $($g symbolic-ref -q --short HEAD)\"\necho @@log; $g log --all --topo-order -n 300 --format='%H%x1f%P%x1f%ct%x1f%an%x1f%D%x1f%s' -- 2>/dev/null\n"
   },
   {
    "name": "show",
    "kind": "exec",
    "arg": "any",
-   "cmd": "cd {{cwd}} 2>/dev/null || { echo @@nodir; exit 0; }\ng='git --no-optional-locks -c core.fsmonitor=false -c core.quotePath=false -c color.ui=false'\ncd \"$($g rev-parse --show-toplevel 2>/dev/null)\" 2>/dev/null || { echo @@bad; exit 0; }\ncase \"$HATCH_ARG\" in ''|*[!0-9a-f]*) echo @@bad; exit 0;; esac\nc=$($g rev-parse --verify --quiet \"$HATCH_ARG^{commit}\") || { echo @@bad; exit 0; }\no='-m --first-parent --no-ext-diff --no-textconv -M'\necho @@meta; $g show -s --format='%H%x1f%P%x1f%an%x1f%ct%x1f%D' \"$c\"\necho @@numstat; $g show --format= $o --numstat -z \"$c\" | head -c 30000\necho; echo @@body; $g show -s --format=%B \"$c\" | head -c 4000\n"
+   "cmd": "cd {{cwd}} 2>/dev/null || { echo @@nodir; exit 0; }\ng='git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c protocol.ext.allow=never --no-optional-locks -c core.quotePath=false -c color.ui=false'\ncd \"$($g rev-parse --show-toplevel 2>/dev/null)\" 2>/dev/null || { echo @@bad; exit 0; }\ncase \"$HATCH_ARG\" in ''|*[!0-9a-f]*) echo @@bad; exit 0;; esac\nc=$($g rev-parse --verify --quiet \"$HATCH_ARG^{commit}\") || { echo @@bad; exit 0; }\no='-m --first-parent --no-ext-diff --no-textconv -M'\necho @@meta; $g show -s --format='%H%x1f%P%x1f%an%x1f%ct%x1f%D' \"$c\"\necho @@numstat; $g show --format= $o --numstat -z \"$c\" | head -c 30000\necho; echo @@body; $g show -s --format=%B \"$c\" | head -c 4000\n"
   },
   {
    "name": "load",
