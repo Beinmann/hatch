@@ -9,6 +9,8 @@ Usage: wallpaper.py STATE_DIR COMMAND [ARG]      (the widget's exec sources call
   del NAME      delete an image (favorites too; the widget asks twice)
   auto MINUTES  auto-change interval, 0 = off (persisted in settings.json)
   dark on|off   skip images that are too dark (needs an image tool, see luminance())
+  new           download one image in the foreground, do not set it as background; prints {"ok","file","msg"} JSON
+                (used by `hatch-server serve` on the first start; set WALLPAPER_DATA to keep the files out of the widget's data/)
 
 Sources, tried in this order, each up to TRIES times with a short backoff:
   picsum.photos  random photo, author via its info endpoint
@@ -17,7 +19,7 @@ Sources, tried in this order, each up to TRIES times with a short backoff:
 A download goes to a temporary file, is checked (JPEG signature, complete, landscape, sane size) and only then renamed
 into place, so a failed run never leaves a partial image. Test hooks (environment): WALLPAPER_PICSUM, WALLPAPER_BING,
 WALLPAPER_FLICKR (base URLs), WALLPAPER_SOURCES (comma list, order), WALLPAPER_BACKOFF (seconds multiplier),
-WALLPAPER_TIMEOUT (seconds), WALLPAPER_MIN_BYTES.
+WALLPAPER_TIMEOUT (seconds), WALLPAPER_MIN_BYTES, WALLPAPER_DATA (data dir).
 """
 import contextlib
 import fcntl
@@ -48,7 +50,7 @@ BACKOFF = float(os.environ.get('WALLPAPER_BACKOFF', 1))
 NAME_RE = re.compile(r'^[a-z]+-[A-Za-z0-9_-]{1,60}-\d{9,11}\.jpg$')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, 'data')
+DATA = os.environ.get('WALLPAPER_DATA') or os.path.join(HERE, 'data')
 STATE = ''
 
 
@@ -387,8 +389,8 @@ def store(source, body, meta, w, h, lum):
     return name
 
 
-def run_job(reason):
-    """The detached download: sources in order, retries, validation, dark check, rotation, set background."""
+def run_job(reason, apply=True):
+    """The detached download: sources in order, retries, validation, dark check, rotation, set background (not with apply=False)."""
     me = os.getpid()
     errors = []          # one human line per failed attempt group: "picsum.photos: HTTP 503"
     skip_dark = settings()['skipDark'] and luminance_tool() is not None
@@ -430,7 +432,8 @@ def run_job(reason):
             # saved: rotate, then use it
             rotate()
             try:
-                set_background(name)
+                if apply:
+                    set_background(name)
             except Fail as e:
                 set_job(state='error', msg='saved %s but %s' % (name, e), at=now(), file=name)
                 return finish_next(False)
@@ -455,7 +458,7 @@ def finish_next(ok):
 def main(argv):
     global STATE
     if len(argv) < 3:
-        sys.stderr.write('usage: wallpaper.py STATE_DIR list|fetch|pick|fav|del|auto|dark [ARG]\n')
+        sys.stderr.write('usage: wallpaper.py STATE_DIR list|fetch|new|pick|fav|del|auto|dark [ARG]\n')
         return 2
     STATE, cmd = argv[1], argv[2]
     arg = argv[3] if len(argv) > 3 else ''
@@ -466,6 +469,11 @@ def main(argv):
             return 0
         if cmd == 'list':
             cmd_list(); return 0
+        if cmd == 'new':
+            run_job('first-start', apply=False)
+            j = job()
+            out({'ok': j.get('state') == 'done', 'file': j.get('file'), 'msg': j.get('msg', '')})
+            return 0 if j.get('state') == 'done' else 1
         if cmd == 'fetch':
             start_job('manual')
         elif cmd == 'pick':

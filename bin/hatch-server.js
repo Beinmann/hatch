@@ -250,6 +250,8 @@ localHatchHint(choice);
   const owner = liveOwner(stateDir); if (owner) fail(new OwnerError(stateDir, owner).message);
 }
 await confirmStateDir(choice);
+// Terminal only, first start only: offer to allow a host name and to download a background (src/first-start.js).
+await (await import('../src/first-start.js')).firstStart(stateDir);
 // --host, else the host an earlier run saved in config.json (so upgrading changes nothing), else this machine only
 const savedHost = (() => { try { const h = JSON.parse(fs.readFileSync(path.join(stateDir, 'config.json'), 'utf8')).host; return typeof h === 'string' && h ? h : undefined; } catch { return undefined; } })();
 const host = o.host || savedHost || '127.0.0.1';
