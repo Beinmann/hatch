@@ -89,11 +89,15 @@ export async function askBackground({ dir, ask, download, tty = interactive(), l
 export async function firstStart(dir, { download } = {}) {
   if (!interactive()) return;
   const rl = (await import('node:readline/promises')).createInterface({ input: process.stdin, output: process.stdout });
-  const ask = (q) => rl.question(q);
+  // Input ending (Ctrl+D, closed pipe) must not hang the start: stop asking, record nothing, start the server.
+  const closed = new Promise((_, rej) => rl.once('close', () => rej(new Error('input closed'))));
+  closed.catch(() => {});
+  const ask = (q) => Promise.race([rl.question(q), closed]);
   try {
     await askAllowedHost({ dir, ask });
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-bg-'));
     try { await askBackground({ dir, ask, download: download || (() => shuffleDownload(scratch)) }); }
     finally { fs.rmSync(scratch, { recursive: true, force: true }); }
-  } finally { rl.close(); }
+  } catch (e) { if (e.message !== 'input closed') throw e; console.log(''); }
+  finally { rl.close(); }
 }
