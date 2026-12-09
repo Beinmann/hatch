@@ -3,11 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { gitSafeArgs } from './git-safe.js';
 
 /** Files of a project for the quick finder: `git ls-files` (tracked and untracked, minus ignored) or a bounded directory walk. Paths are relative to `dir`. */
 export function files(dir, limit = 20000) {
   try {
-    const out = execFileSync('git', ['-C', dir, 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024, timeout: 5000 });
+    const out = execFileSync('git', gitSafeArgs(['-C', dir, 'ls-files', '--cached', '--others', '--exclude-standard', '-z']), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024, timeout: 5000 });
     return out.split('\0').filter((f) => f && !/[\x00-\x1f\x7f]/.test(f)).slice(0, limit);
   } catch { /* not a git repo (or no git): walk instead */ }
   const found = []; const skip = new Set(['node_modules', '.git', '.hatch', '.cache', '__pycache__', 'dist', 'build']);

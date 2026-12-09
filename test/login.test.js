@@ -7,7 +7,7 @@ import { startHatch, sleep } from './helpers.js';
 import { createHatch } from '../src/server.js';
 import { createSessions, hashId, SESSION_MS } from '../src/sessions.js';
 import { createLimiter, clientKey } from '../src/rate-limit.js';
-import { createCodes, CODE_ALPHABET } from '../src/login.js';
+import { createCodes, CODE_ALPHABET, looksLikeCode } from '../src/login.js';
 
 const HATCH_SERVER = new URL('../bin/hatch-server.js', import.meta.url).pathname;
 // async on purpose: the server under test runs in this process, so a blocking spawnSync could never get an answer
@@ -204,6 +204,29 @@ test('one-time code over HTTP: five wrong attempts (any address) kill the code, 
     const dead = await postCode(h, code); assert.equal(dead.status, 401); assert.equal(/did not work: [^<]*/.exec(await dead.text())[0], msgs[0], 'burned looks like wrong');
     const log = fs.readFileSync(path.join(h.stateDir, 'log', 'server.log'), 'utf8'); assert.match(log, /login code invalidated/); assert.ok(!log.includes(code));
     const next = (await h.call('POST', '/api/auth/once')).data.code; assert.equal((await postCode(h, next)).status, 303);
+  } finally { await h.close(); }
+});
+
+test('a one-time code typed into the token field logs in once; a failure there looks like any wrong token and the limiter still applies', async () => {
+  const h = await startHatch({ loginLimit: { max: 100 } });
+  try {
+    assert.ok(looksLikeCode('abcd-efgh') && !looksLikeCode('abcd-efg') && !looksLikeCode('ABCD-EFG0') && !looksLikeCode(null));
+    const bad = await fetch(`${h.base}/login`, form('wrong-wrong-wrong-wrong')); const badText = await bad.text();
+    const { code } = (await h.call('POST', '/api/auth/once')).data;
+    const miss = await fetch(`${h.base}/login`, form('ZZZZ-ZZZZ')); assert.equal(miss.status, 401); assert.equal(miss.headers.get('set-cookie'), null);
+    assert.equal(await miss.text(), badText, 'a wrong code in the token field gives the token message, no new oracle');
+    for (const t of ['nope', 'x'.repeat(40)]) await fetch(`${h.base}/login`, form(t)); // non-code-shaped input leaves the code's attempt budget alone
+    const ok = await fetch(`${h.base}/login`, form(code.toLowerCase())); assert.equal(ok.status, 303); assert.ok(sid(ok));
+    const again = await fetch(`${h.base}/login`, form(code)); assert.notEqual(again.status, 303, 'single use');
+  } finally { await h.close(); }
+});
+
+test('a code in the token field: five wrong code-shaped attempts burn it; the limiter locks the address', async () => {
+  const h = await startHatch({ loginLimit: { max: 5 } });
+  try {
+    const { code } = (await h.call('POST', '/api/auth/once')).data;
+    for (let i = 0; i < 5; i++) assert.equal((await fetch(`${h.base}/login`, form('ZZZZ-ZZZZ'))).status, 401);
+    assert.equal((await fetch(`${h.base}/login`, form(code))).status, 429, 'locked out: even the right code is refused');
   } finally { await h.close(); }
 });
 

@@ -2,6 +2,7 @@
 // never a shell, so file names cannot inject commands. Commands run at the repository root (paths from status are
 // root-relative), with a timeout, and `--literal-pathspecs` so names like `[a].txt` or `*` are not treated as patterns.
 import { spawn } from 'node:child_process';
+import { gitSafeArgs } from './git-safe.js';
 
 export class GitError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 
@@ -31,11 +32,11 @@ export function createGit({ timeoutMs = TIMEOUT_MS } = {}) {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 0x7fffffff) throw new GitError('git timeout must be a positive number of milliseconds within the timer limit');
   const active = new Set(); const queues = new Map(); let closed = false;
   const kill = (child) => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
-  function git(dir, args, { withStderr = false } = {}) {
+  function git(dir, args, { withStderr = false, hooks = false } = {}) {
     if (closed) return Promise.reject(new GitError('git client is closed', 503));
     return new Promise((resolve, reject) => {
       let failure = null; let size = 0; const stdout = []; const stderr = [];
-      const child = spawn('git', ['--literal-pathspecs', '-C', dir, ...args], {
+      const child = spawn('git', gitSafeArgs(['--literal-pathspecs', '-C', dir, ...args], { hooks }), {
         detached: true, stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
       });
@@ -84,7 +85,7 @@ export function createGit({ timeoutMs = TIMEOUT_MS } = {}) {
     if (typeof message !== 'string' || !message.trim()) throw new GitError('a commit message is needed');
     return mutate(dir, async (top) => {
       if (!(await statusAt(top)).files.some((file) => file.staged)) throw new GitError('nothing is staged');
-      await git(top, ['commit', '-m', message]); return statusAt(top);
+      await git(top, ['commit', '-m', message], { hooks: true }); return statusAt(top);
     });
   };
   /** Pushes the current branch to its upstream; without one, to `origin` (else the first remote) with `-u`. Never forces. */
@@ -95,7 +96,7 @@ export function createGit({ timeoutMs = TIMEOUT_MS } = {}) {
     if (!branch) throw new GitError('HEAD is detached: check out a branch before pushing');
     const upstream = await git(top, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).then(() => true, () => false);
     const args = upstream ? ['push'] : ['push', '-u', remotes.includes('origin') ? 'origin' : remotes[0], branch];
-    const output = (await git(top, args, { withStderr: true })).trim();
+    const output = (await git(top, args, { withStderr: true, hooks: true })).trim();
     return { ...(await statusAt(top)), output: output || 'Everything up to date' };
   });
   return { root, status, stage, unstage, commit, push, close() { closed = true; for (const child of active) kill(child); } };

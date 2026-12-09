@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
+import { GIT_SAFE_SHELL } from '../src/git-safe.js';
 import { runClaudeSync, ClaudeError } from '../src/claude-p.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -809,7 +810,7 @@ async function main(argv) {
     }
     case 'diff': {
       const args = (diffArgs || []).map((x) => `'${String(x).replace(/'/g, `'\\''`)}'`).join(' ');
-      const cmd = `git --no-pager diff --no-color ${args}`;
+      const cmd = `git ${GIT_SAFE_SHELL} --no-pager diff --no-color ${args}`;
       const r = await api('POST', '/api/runs', { cmd, cwd: process.cwd() });
       const p = await api('POST', '/api/panels', { type: 'output', title: 'git diff', props: { cmd: `git diff ${(diffArgs || []).join(' ')}`.trim(), runId: r.id, cwd: process.cwd(), kind: 'diff', rerun: cmd } });
       return console.log(`diff in window ${p.id}`);
@@ -846,7 +847,7 @@ async function main(argv) {
     }
     case 'log': {
       const args = (diffArgs || []).map((x) => `'${String(x).replace(/'/g, `'\\''`)}'`).join(' ');
-      const cmd = `git --no-pager log --no-color ${args || '--oneline -30'}`;
+      const cmd = `git ${GIT_SAFE_SHELL} --no-pager log --no-color ${args || '--oneline -30'}`;
       const r = await api('POST', '/api/runs', { cmd, cwd: process.cwd() });
       const p = await api('POST', '/api/panels', { type: 'output', title: 'git log', props: { cmd: 'git log', runId: r.id, cwd: process.cwd(), rerun: cmd } });
       return console.log(`log in window ${p.id}`);
