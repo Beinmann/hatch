@@ -53,6 +53,7 @@ export function createWindows({ floats, dock, split, chips, el, patch, close, ki
   function layoutFloat(w) {
     const p = w.panel; const n = w.node;
     const g = fitFloat({ x: p.x ?? 40, y: p.y ?? 40, w: p.w || 420, h: p.h || 300 }, { width: floats.clientWidth || 800, height: floats.clientHeight || 600 }, { minW: MIN_W, minH: MIN_H });
+    if (p.center) { g.x = Math.max(0, Math.round((floats.clientWidth - g.w) / 2)); g.y = Math.max(0, Math.round((floats.clientHeight - g.h) / 2)); } // "center": the middle of the visible floating area, recomputed when it changes
     n.style.width = `${g.w}px`; n.style.height = `${g.h}px`; n.style.left = `${g.x}px`; n.style.top = `${g.y}px`;
   }
   // Every path that shows or places a floating window ends here: area is the floats layer (the dock is a separate column).

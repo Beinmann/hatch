@@ -2,110 +2,163 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
+  :root { --line: rgba(127,127,127,.28); --card: rgba(127,127,127,.09); }
   html, body { margin: 0; }
   body { font: 13px/1.5 var(--mono, ui-monospace, monospace); color: var(--fg, #eee); background: var(--bg, #111); }
-  #panel { padding: 14px 18px; box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 14px; }
-  h1 { margin: 0; font-size: 18px; color: var(--accent, #4fd1c0); }
-  h2 { margin: 0 0 4px; font-size: 13px; }
-  p { margin: 0 0 6px; }
+  #panel { padding: 22px 26px 16px; box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 16px; }
+  header h1 { margin: 0; font-size: 26px; line-height: 1.2; letter-spacing: -.01em; color: var(--accent, #4fd1c0); }
+  header p { margin: 4px 0 0; font-size: 14px; color: var(--muted, #888); }
+  h2 { margin: 0 0 8px; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: .08em; color: var(--muted, #888); }
   .dim { color: var(--muted, #888); }
-  code, kbd { background: rgba(127,127,127,.2); border-radius: 3px; padding: 0 4px; }
-  ul { margin: 4px 0 0; padding-left: 18px; }
-  section { border-top: 1px solid rgba(127,127,127,.3); padding-top: 10px; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
-  button, input { font: inherit; color: var(--fg, #eee); background: rgba(127,127,127,.18); border: 1px solid rgba(127,127,127,.45); border-radius: 4px; padding: 4px 10px; }
+  code { background: rgba(127,127,127,.2); border-radius: 3px; padding: 0 4px; }
+
+  /* shortcuts: a grid of keycaps with a caption each */
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+  .key { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .caps { display: flex; gap: 3px; flex: none; }
+  kbd { font: bold 11px/1 var(--mono, monospace); min-width: 14px; text-align: center; padding: 4px 6px 5px; border-radius: 5px; border: 1px solid var(--line); border-bottom-width: 2px; background: rgba(127,127,127,.16); color: var(--fg, #eee); }
+  .key span.cap { color: var(--muted, #888); font-size: 12px; line-height: 1.3; }
+
+  /* the two setup cards */
+  .card { display: flex; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .ic { flex: none; width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--accent, #4fd1c0); background: rgba(127,127,127,.14); border: 1px solid var(--line); overflow: hidden; background-size: cover; background-position: center; }
+  .ic svg { width: 24px; height: 24px; }
+  .ic.thumb { width: 72px; height: 44px; }
+  .ic.thumb svg { display: none; }
+  .body { flex: 1; min-width: 0; }
+  .body h3 { margin: 0 0 2px; font-size: 15px; }
+  .body p { margin: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  button, input { font: inherit; color: var(--fg, #eee); background: rgba(127,127,127,.18); border: 1px solid rgba(127,127,127,.45); border-radius: 6px; padding: 5px 12px; }
   button { cursor: pointer; }
   button:hover:not(:disabled) { background: rgba(127,127,127,.32); }
   button:disabled { opacity: .55; cursor: default; }
   button.main { color: #111; background: var(--accent, #4fd1c0); border-color: var(--accent, #4fd1c0); font-weight: bold; }
+  button.main:hover:not(:disabled) { background: var(--accent, #4fd1c0); filter: brightness(1.1); }
+  button.quiet { background: none; border-color: transparent; color: var(--muted, #888); }
+  button.quiet:hover:not(:disabled) { color: var(--bad, #e66); background: none; }
   input[type=text] { flex: 1; min-width: 160px; }
   #msg { min-height: 1.5em; color: var(--muted, #888); overflow-wrap: anywhere; }
   #msg.ok { color: var(--ok, #6c6); } #msg.bad { color: var(--bad, #e66); } #msg.busy { color: var(--accent, #4fd1c0); }
-  #foot { margin-top: auto; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  footer { margin-top: auto; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div id="panel">
-  <h1>Welcome to Hatch</h1>
-  <div>
-    <p>Hatch is a terminal in your browser, attached to tmux, with windows around it: images, notes, a progress plan and widgets. Claude (or you) opens and fills them with the <code>hatch</code> command.</p>
-    <ul>
-      <li>Leader key: <kbd>Ctrl+Space</kbd>, then a key: <kbd>t</kbd> terminal, <kbd>h j k l</kbd> move between windows, <kbd>q</kbd> close, <kbd>m</kbd> minimize (the Keyboard shortcuts overlay lists all of them).</li>
-      <li>Command palette: <kbd>Ctrl+Alt+P</kbd> (or leader, then <kbd>p</kbd>): every action and every widget, searchable.</li>
-      <li>In a terminal: <code>hatch help</code> lists the commands, <code>hatch widget list</code> the widgets.</li>
-    </ul>
-  </div>
+  <header>
+    <h1>Welcome to Hatch</h1>
+    <p>A terminal in your browser, with windows around it for Claude and you.</p>
+  </header>
 
-  <section id="bg" hidden>
-    <h2>A background picture?</h2>
-    <div id="bgAsk">
-      <p class="dim">The page can show a photo behind the windows. Pick one now, or change it any time (palette: set background, or the Wallpaper shuffle widget).</p>
+  <section>
+    <h2>Shortcuts</h2>
+    <div class="keys">
+      <div class="key"><span class="caps"><kbd>Ctrl</kbd><kbd>Space</kbd></span><span class="cap">leader key, then one key</span></div>
+      <div class="key"><span class="caps"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>P</kbd></span><span class="cap">command palette: every action and widget</span></div>
+      <div class="key"><span class="caps"><kbd>leader</kbd><kbd>t</kbd></span><span class="cap">terminal</span></div>
+      <div class="key"><span class="caps"><kbd>leader</kbd><kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd></span><span class="cap">move between windows</span></div>
+      <div class="key"><span class="caps"><kbd>leader</kbd><kbd>q</kbd></span><span class="cap">close a window</span></div>
+      <div class="key"><span class="caps"><kbd>leader</kbd><kbd>m</kbd></span><span class="cap">minimize a window</span></div>
+    </div>
+    <p class="dim" style="margin:8px 0 0">In a terminal: <code>hatch help</code> lists the commands, <code>hatch widget list</code> the widgets.</p>
+  </section>
+
+  <section id="bg" class="card" hidden>
+    <div class="ic" id="bgIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="M21 16l-5-5-8 9"/></svg></div>
+    <div class="body">
+      <h3>Background</h3>
+      <p class="dim" id="bgText"></p>
       <div class="row">
-        <button id="rnd" class="main">Random background</button>
+        <button id="rnd" class="main">Random one</button>
         <button id="upl">Upload a photo</button>
-        <button id="later">Not now</button>
+        <button id="none" class="quiet" hidden>Remove</button>
         <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
       </div>
     </div>
-    <div id="bgRandom" hidden>
-      <p class="dim">That is your background now (look behind this window).</p>
-      <div class="row">
-        <button id="keep" class="main">Keep it</button>
-        <button id="again">Another one</button>
-        <button id="none">No background</button>
-      </div>
-    </div>
-    <div id="bgDone" class="dim" hidden></div>
   </section>
 
-  <section id="hosts" hidden>
-    <h2>Open Hatch under a host name?</h2>
-    <p class="dim">Hatch refuses browsers that reach it under a host name it does not know (a DNS rebinding guard). If you will open it as, say, box.example.com, enter that name. IP addresses and localhost always work. Applies after the next restart.</p>
-    <div class="row">
-      <input id="host" type="text" placeholder="box.example.com or *.example.com" spellcheck="false">
-      <button id="allow">Allow</button>
-      <button id="skip">Skip</button>
+  <section id="hosts" class="card" hidden>
+    <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></div>
+    <div class="body">
+      <h3>Open Hatch under a host name?</h3>
+      <p class="dim">Hatch refuses browsers that reach it under a host name it does not know (a DNS rebinding guard). If you will open it as, say, box.example.com, enter that name. IP addresses and localhost always work. Applies after the next restart.</p>
+      <div class="row">
+        <input id="host" type="text" placeholder="box.example.com or *.example.com" spellcheck="false">
+        <button id="allow" class="main">Allow</button>
+        <button id="skip">Skip</button>
+      </div>
     </div>
   </section>
 
   <div id="msg"></div>
-  <div id="foot">
+  <footer>
     <span class="dim">Reopen this any time with <code>hatch welcome</code>.</span>
-    <button id="dismiss">Don't show again</button>
-  </div>
+    <span class="row" style="margin:0">
+      <button id="dismiss">Don't show again</button>
+      <button id="close" class="main">Get started</button>
+    </span>
+  </footer>
 </div>
 <script src="/sdk.js"></script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var stage = null;       // null until the first status: 'ask' | 'random' | 'done' | 'intro' (a background was already set)
-  var hostsMissing = false, hostsShown = false;
-  var busy = false;
+  var hasBg = false, hostsMissing = false, busy = false;
+  var IDS = ['rnd', 'upl', 'none', 'allow', 'skip', 'dismiss', 'close'];
 
   function say(text, cls) { var m = $('msg'); m.textContent = text || ''; m.className = cls || ''; }
-  function setBusy(b) { busy = b; ['rnd', 'upl', 'later', 'keep', 'again', 'none', 'allow', 'skip', 'dismiss'].forEach(function (id) { $(id).disabled = b; }); }
+  function setBusy(b) { busy = b; IDS.forEach(function (id) { $(id).disabled = b; }); }
   function draw() {
-    $('bg').hidden = stage === null || stage === 'intro';
-    $('bgAsk').hidden = stage !== 'ask'; $('bgRandom').hidden = stage !== 'random'; $('bgDone').hidden = stage !== 'done';
-    $('hosts').hidden = !(hostsShown && hostsMissing);
+    $('bg').hidden = false;
+    $('bgText').textContent = hasBg ? 'Current background set. Pick another random one, upload your own, or remove it.' : 'No background yet. The page can show a photo behind the windows: pick a random one or upload your own.';
+    $('none').hidden = !hasBg;
+    $('hosts').hidden = !hostsMissing;
+    if (!hasBg) { $('bgIcon').classList.remove('thumb'); $('bgIcon').style.backgroundImage = ''; }
   }
+  function thumb() {
+    if (!hasBg) return;
+    hatch.call('thumb').then(function (v) {
+      var u = v && v.json && v.json.url; if (!u || !hasBg) return;
+      $('bgIcon').style.backgroundImage = 'url("' + u + '")'; $('bgIcon').classList.add('thumb');
+    }, function () {});
+  }
+  function refresh() {
+    return hatch.call('status').then(function (v) {
+      var s = v && v.json; if (!s) return say('cannot read the state: ' + ((v && v.error) || 'no answer'), 'bad');
+      hasBg = !!s.background; hostsMissing = s.hosts === 'missing'; draw(); thumb();
+    }, function (e) { say('cannot read the state: ' + e.message, 'bad'); });
+  }
+  function failed(v) { var j = v && v.json; return (!j || v.error || j.ok === false) ? 'failed: ' + ((j && j.msg) || (v && v.error) || 'no answer') : ''; }
   // one call to a source; the backend answers {ok, msg}
   function run(source, arg, busyText, okFn) {
     if (busy) return; setBusy(true); say(busyText, 'busy');
     hatch.call(source, arg).then(function (v) {
       setBusy(false);
-      var j = v && v.json;
-      if (!j || v.error || j.ok === false) return say('failed: ' + ((j && j.msg) || (v && v.error) || 'no answer'), 'bad');
-      say(''); okFn(j);
+      var f = failed(v); if (f) return say(f, 'bad');
+      say(''); okFn(v.json);
     }, function (e) { setBusy(false); say('failed: ' + e.message, 'bad'); });
   }
 
-  $('rnd').onclick = $('again').onclick = function () { run('random', undefined, 'Downloading a photo...', function () { stage = 'random'; draw(); }); };
-  $('keep').onclick = function () { stage = 'done'; $('bgDone').textContent = 'Background set.'; draw(); say('Background set.', 'ok'); };
-  $('none').onclick = function () { run('clear', undefined, 'Removing it...', function () { stage = 'done'; $('bgDone').textContent = 'No background.'; draw(); }); };
-  $('later').onclick = function () { stage = 'done'; $('bgDone').textContent = 'No background for now.'; draw(); };
+  // "Random one": the Wallpaper shuffle widget opens and downloads a photo on its own; this card waits for the job.
+  $('rnd').onclick = function () {
+    run('random', undefined, 'Opening Wallpaper shuffle...', function () {
+      setBusy(true); say('Downloading a photo...', 'busy');
+      var tries = 0;
+      (function poll() {
+        hatch.call('job').then(function (v) {
+          var j = v && v.json || {};
+          if (j.state === 'done') { setBusy(false); say('New background set.', 'ok'); return refresh(); }
+          if (j.state === 'error') { setBusy(false); return say('failed: ' + (j.msg || 'download failed'), 'bad'); }
+          if (++tries > 90) { setBusy(false); return say('still downloading; see the Wallpaper shuffle window', 'bad'); }
+          setTimeout(poll, 1000);
+        }, function (e) { setBusy(false); say('failed: ' + e.message, 'bad'); });
+      })();
+    });
+  };
+  $('none').onclick = function () { run('clear', undefined, 'Removing it...', function () { say('Background removed.', 'ok'); refresh(); }); };
 
   // A photo is shrunk to at most 1920 px and sent as JPEG in pieces (a source call carries a few KB), then set as background.
   $('upl').onclick = function () { $('file').click(); };
@@ -129,9 +182,8 @@
     img.src = url;
     function fail(e) { setBusy(false); say('failed: ' + e.message, 'bad'); }
     function finish(v) {
-      setBusy(false); var j = v && v.json;
-      if (!j || v.error || j.ok === false) return say('failed: ' + ((j && j.msg) || (v && v.error) || 'no answer'), 'bad');
-      stage = 'done'; $('bgDone').textContent = 'Background set from your photo.'; draw(); say('Background set.', 'ok');
+      setBusy(false); var f2 = failed(v); if (f2) return say(f2, 'bad');
+      say('Background set from your photo.', 'ok'); refresh();
     }
   };
 
@@ -144,14 +196,9 @@
   $('skip').onclick = function () { run('hostskip', undefined, 'Saving...', function () { hostsMissing = false; draw(); }); };
 
   $('dismiss').onclick = function () { run('dismiss', undefined, 'Saving...', function () { say("Saved: this window will not open on start again. `hatch welcome` opens it once.", 'ok'); }); };
+  $('close').onclick = function () { hatch.call('close').catch(function () {}); };
 
-  // The first status decides the questions: with a background already set only the intro stays.
-  hatch.ready(function () { hatch.call('status').then(function (v) {
-    var s = v && v.json; if (!s) return say('cannot read the state: ' + ((v && v.error) || 'no answer'), 'bad');
-    hostsMissing = s.hosts === 'missing';
-    if (stage === null) { stage = s.background ? 'intro' : 'ask'; hostsShown = stage !== 'intro'; }
-    draw();
-  }, function (e) { say('cannot read the state: ' + e.message, 'bad'); }); });
+  hatch.ready(refresh);
 })();
 </script>
 </body>

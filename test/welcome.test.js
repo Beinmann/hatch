@@ -35,9 +35,10 @@ function setup() {
 
 test('widget.json: a normal example, larger than the average widget, sources call the backend', () => {
   const meta = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'welcome', 'widget.json'), 'utf8'));
-  assert.ok(meta.w >= 560 && meta.h >= 480);
+  assert.ok(meta.w >= 700 && meta.h >= 600 && meta.center === true);
   for (const s of meta.sources) assert.match(s.cmd, /welcome\.py \{\{state\}\} \{\{examples\}\} /);
   assert.deepEqual(meta.sources.filter((s) => s.arg === 'any').map((s) => s.name).sort(), ['host', 'upload']);
+  for (const n of ['status', 'random', 'job', 'thumb', 'clear', 'close', 'dismiss']) assert.ok(meta.sources.some((s) => s.name === n), n);
 });
 
 test('status: background and host question state', async () => {
@@ -74,7 +75,7 @@ test('upload: pieces are joined, decoded and set through hatch; damaged or unkno
   assert.equal((await w.py('upload', 'X')).ok, false);
 });
 
-test('random: wallpaper shuffle downloads one image, it is set as background, scratch files are removed', async () => {
+test('random: opens Wallpaper shuffle and starts its job, which downloads one image and sets it as background', async () => {
   const w = setup();
   const sof = Buffer.from([0xff, 0xc0, 0, 11, 8, 4, 56, 7, 128, 1, 1, 0x11, 0]);
   const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0]), sof, Buffer.alloc(40000, 7), Buffer.from([0xff, 0xd9])]);
@@ -83,14 +84,25 @@ test('random: wallpaper shuffle downloads one image, it is set as background, sc
   const env = { WALLPAPER_PICSUM: `http://127.0.0.1:${srv.address().port}/picsum`, WALLPAPER_SOURCES: 'picsum', WALLPAPER_BACKOFF: '0', WALLPAPER_TIMEOUT: '3' };
   try {
     fs.mkdirSync(w.state, { recursive: true });
+    assert.equal((await w.py('job')).state, 'none');
+    fs.cpSync(path.join(EXAMPLES, 'wallpaper-shuffle'), path.join(w.state, 'widgets', 'wallpaper-shuffle'), { recursive: true }); // what `hatch widget open` does on the real server
     assert.deepEqual(await w.py('random', undefined, env), { ok: true });
+    let j; for (let i = 0; i < 100; i++) { j = await w.py('job'); if (j.state !== 'running') break; await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal(j.state, 'done', JSON.stringify(j));
+    assert.match(w.log(), /^widget open wallpaper-shuffle --state /m);
+    assert.match(w.log(), /^set background \S+ --state /m);
     assert.deepEqual(fs.readFileSync(path.join(w.bin, 'set.img')).subarray(0, 2), Buffer.from([0xff, 0xd8]));
-    assert.deepEqual(await w.py('random', undefined, env), { ok: true }); // reroll
-    assert.equal(w.log().trim().split('\n').length, 2);
-    srv.close(); // no source answers: a readable failure and no background change
-    const r = await w.py('random', undefined, { ...env, WALLPAPER_PICSUM: 'http://127.0.0.1:1/x' });
-    assert.equal(r.ok, false); assert.match(r.msg, /download failed/); assert.equal(w.log().trim().split('\n').length, 2);
   } finally { srv.close(); }
+  // the widget copy is missing and the stub cannot make it: a readable failure
+  const w2 = setup(); fs.mkdirSync(w2.state, { recursive: true });
+  const r = await w2.py('random'); assert.equal(r.ok, false); assert.match(r.msg, /not installed/);
+});
+
+test('thumb: the current background as a data URL, empty when there is none', async () => {
+  const w = setup(); fs.mkdirSync(w.state, { recursive: true });
+  assert.deepEqual(await w.py('thumb'), { url: '' });
+  fs.writeFileSync(path.join(w.state, 'background.png'), PNG);
+  assert.equal((await w.py('thumb')).url, `data:image/png;base64,${PNG.toString('base64')}`);
 });
 
 test('clear and dismiss: hatch is told; dismiss writes the choice even when closing the window fails', async () => {
@@ -127,6 +139,18 @@ test('server: opens the Welcome widget on start only when asked, and not after "
   } finally { await a.close(); }
   const b = await mk(true);
   try { assert.equal(b.state.getPanel('w-welcome'), undefined); } finally { await b.close(); }
+});
+
+test('center: a widget.json "center" (or the option) is kept on the window until it is moved', async () => {
+  const h = await startHatch();
+  try {
+    const p = await h.call('POST', '/api/examples/welcome/open', {});
+    assert.equal(p.data.center, true);
+    const moved = await h.call('PATCH', `/api/panels/${p.data.id}`, { x: 10, y: 10 });
+    assert.equal(moved.data.center, undefined); assert.equal(moved.data.x, 10);
+    const q = await h.call('POST', '/api/examples/clock/open', { center: true });
+    assert.equal(q.data.center, true);
+  } finally { await h.close(); }
 });
 
 test('{{examples}} in a widget source is the shipped examples folder (quoted)', async () => {

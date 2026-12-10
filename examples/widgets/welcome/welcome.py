@@ -3,15 +3,19 @@
 
 Usage: welcome.py STATE_DIR EXAMPLES_DIR COMMAND [ARG]      (the widget's exec sources call this; every command prints JSON)
   status       {"background": bool, "hosts": "asked"|"missing"}  what the widget needs to decide which questions to show
-  random       download one random photo with the Wallpaper shuffle backend (EXAMPLES_DIR/wallpaper-shuffle) and set it as the
-               background; call it again to reroll. {"ok", "msg"}
-  clear        remove the background again (the "no thanks" after a random one)
+  random       open the Wallpaper shuffle widget and start its download job (it sets the new photo as the background itself);
+               {"ok", "msg"}, returns at once
+  job          progress of that job: {"state": "none"|"running"|"done"|"error", "msg"}
+  thumb        the current background as a data URL for the preview ({"url": ""} when none or over 4 MB)
+  clear        remove the background
   upload ARG   a photo in pieces: "B <base64>" starts, "A <base64>" appends, "C" decodes and sets it as the background
   host NAME    add a host name to <state>/allowed-hosts (takes effect when Hatch restarts)
   hostskip     record that the host question was answered with "skip" (a comment-only allowed-hosts file)
+  close        close the Welcome window ("Get started"); it opens again on the next start
   dismiss      "Don't show again": writes <state>/welcome-hidden and closes the Welcome window
 
 The background is always set through the `hatch` command (it must be on the server's PATH), like the Wallpaper shuffle widget.
+EXAMPLES_DIR is kept for the widget.json placeholder; the Wallpaper shuffle copy in STATE_DIR/widgets does the downloading.
 """
 import base64
 import glob
@@ -22,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HIDDEN_FILE = 'welcome-hidden'
@@ -72,28 +77,44 @@ def cmd_status(state):
     out({'background': has_background(state), 'hosts': 'asked' if os.path.exists(os.path.join(state, 'allowed-hosts')) else 'missing'})
 
 
-def cmd_random(state, examples):
-    script = os.path.join(examples, 'wallpaper-shuffle', 'wallpaper.py')
-    if not os.path.isfile(script):
-        raise Fail('the Wallpaper shuffle example is missing (%s); update Hatch' % script)
-    scratch = tempfile.mkdtemp(prefix='hatch-welcome-')
+def shuffle_script(state):
+    return os.path.join(state, 'widgets', 'wallpaper-shuffle', 'wallpaper.py')
+
+
+def cmd_random(state):
+    """Opens the Wallpaper shuffle widget and starts its download job, which sets the new photo as the background itself."""
     try:
-        data = os.path.join(scratch, 'data')
-        env = dict(os.environ, WALLPAPER_DATA=data)
-        env.setdefault('WALLPAPER_TIMEOUT', '6')  # the source call is cut off after 30 s: three sources, two tries each
-        p = subprocess.run([sys.executable, script, scratch, 'new'], env=env, capture_output=True, text=True, timeout=28)
-        try:
-            r = json.loads(p.stdout)
-        except ValueError:
-            raise Fail('the download helper gave no answer')
-        if not (r.get('ok') and r.get('file')):
-            raise Fail('download failed: %s' % (r.get('msg') or 'no source answered; check the internet connection'))
-        hatch(state, 'set', 'background', os.path.join(data, os.path.basename(r['file'])))
+        hatch(state, 'widget', 'open', 'wallpaper-shuffle')  # also makes the copy in <state>/widgets on first use
     except subprocess.TimeoutExpired:
-        raise Fail('the download took too long; try again')
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        raise Fail('opening the Wallpaper shuffle widget took too long; try again')
+    script = shuffle_script(state)
+    if not os.path.isfile(script):
+        raise Fail('the Wallpaper shuffle widget is not installed (%s missing); update Hatch' % script)
+    subprocess.run([sys.executable, script, state, 'fetch'], capture_output=True, text=True, timeout=15)
     out({'ok': True})
+
+
+def cmd_job(state):
+    """Progress of that download job: {"state": "none"|"running"|"done"|"error", "msg"}."""
+    try:
+        with open(os.path.join(os.path.dirname(shuffle_script(state)), 'data', 'job.json')) as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        j = {}
+    st = j.get('state') if j.get('state') in ('running', 'done', 'error') else 'none'
+    if st == 'running' and time.time() - float(j.get('started') or 0) > 300:
+        st = 'error'
+    out({'state': st, 'msg': str(j.get('msg') or j.get('step') or '')})
+
+
+def cmd_thumb(state):
+    """The current background as a data URL for a small preview ("" when there is none or it is over 4 MB)."""
+    files = sorted(glob.glob(os.path.join(state, 'background.*')))
+    mime = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp'}
+    if not files or os.path.getsize(files[0]) > 4 * 1024 * 1024 or os.path.splitext(files[0])[1].lower() not in mime:
+        return out({'url': ''})
+    with open(files[0], 'rb') as f:
+        out({'url': 'data:%s;base64,%s' % (mime[os.path.splitext(files[0])[1].lower()], base64.b64encode(f.read()).decode())})
 
 
 def cmd_upload(state, arg):
@@ -166,7 +187,7 @@ def cmd_dismiss(state):
 
 def main(argv):
     if len(argv) < 4:
-        sys.stderr.write('usage: welcome.py STATE_DIR EXAMPLES_DIR status|random|clear|upload|host|hostskip|dismiss [ARG]\n')
+        sys.stderr.write('usage: welcome.py STATE_DIR EXAMPLES_DIR status|random|job|thumb|clear|upload|host|hostskip|close|dismiss [ARG]\n')
         return 2
     state, examples, cmd = argv[1], argv[2], argv[3]
     arg = argv[4] if len(argv) > 4 else ''
@@ -174,7 +195,11 @@ def main(argv):
         if cmd == 'status':
             cmd_status(state)
         elif cmd == 'random':
-            cmd_random(state, examples)
+            cmd_random(state)
+        elif cmd == 'job':
+            cmd_job(state)
+        elif cmd == 'thumb':
+            cmd_thumb(state)
         elif cmd == 'clear':
             hatch(state, 'set', 'background', 'none'); out({'ok': True})
         elif cmd == 'upload':
@@ -185,6 +210,8 @@ def main(argv):
             cmd_hostskip(state)
         elif cmd == 'dismiss':
             cmd_dismiss(state)
+        elif cmd == 'close':
+            hatch(state, 'widget', 'close', 'welcome'); out({'ok': True})
         else:
             raise Fail('unknown command %s' % cmd)
     except Fail as e:
