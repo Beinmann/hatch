@@ -29,6 +29,7 @@ import { setPresenter, readPresenter, PresenterError } from './presenter.js';
 import { setFx, readFx, FxError, EFFECTS } from './fx.js';
 import { parseDuration, cleanLabel, writeTimer, readCombine, setCombine, TimerError } from './timers.js';
 import { setWindowTransparency, TransparencyError } from './transparency.js';
+import { welcomeHidden } from './welcome.js';
 import { findBackground, setBackground, clearBackground, setMode, BackgroundError } from './background.js';
 import * as wsapi from './workspaces.js';
 import { createLimits } from './limits.js';
@@ -86,7 +87,7 @@ function tokenOk(given, token) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 0, host = '127.0.0.1', session, cwd = process.cwd(), attach = null, tmuxBin = 'tmux', procRoot = '/proc', pollState = false, findBin = which, limitsProbe, configGuard: guardOpts, loginLimit } = {}) {
+export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 0, host = '127.0.0.1', session, cwd = process.cwd(), attach = null, tmuxBin = 'tmux', procRoot = '/proc', pollState = false, findBin = which, limitsProbe, configGuard: guardOpts, loginLimit, welcome = false } = {}) {
   stateDir = path.resolve(stateDir);
   fsapi.setRoot(root || process.env.HATCH_ROOT || null); // module-level: one Hatch per process
   const configWarnings = [];
@@ -219,7 +220,7 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
     if (c.error) throw new HttpError(400, c.error);
     // placeholders in exec commands: {{widget}} (this widget's folder name), {{session}} (tmux session), {{state}} (state dir), {{cwd}} (server dir); values are shell-quoted
     if (c.def.kind === 'proc') c.def.widget = name; // a process belongs to one widget window
-    if (c.def.kind === 'exec' || c.def.kind === 'proc') { const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`; c.def.cmd = c.def.cmd.replaceAll('{{widget}}', () => q(name)).replaceAll('{{session}}', () => q(cfg.session)).replaceAll('{{state}}', () => q(stateDir)).replaceAll('{{cwd}}', () => q(cwd)); } // function replacers: a '$' in a path must not be read as a replacement pattern
+    if (c.def.kind === 'exec' || c.def.kind === 'proc') { const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`; c.def.cmd = c.def.cmd.replaceAll('{{widget}}', () => q(name)).replaceAll('{{session}}', () => q(cfg.session)).replaceAll('{{state}}', () => q(stateDir)).replaceAll('{{examples}}', () => q(EXAMPLES.replace(/\/$/, ''))).replaceAll('{{cwd}}', () => q(cwd)); } // function replacers: a '$' in a path must not be read as a replacement pattern
     return c.def;
   }
 
@@ -1129,6 +1130,8 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
       log(`hatch ${VERSION} listening on ${host}:${actual} (tmux session ${cfg.session}, state ${stateDir})`); // also makes sure the log exists for the log-tail widget
       term.setEnv?.({ HATCH_URL: `http://127.0.0.1:${actual}`, HATCH_STATE: stateDir, HATCH_WORKSPACE: 'main' });
       configGuard.start();
+      // the Welcome widget, unless "Don't show again" was chosen (only the real server asks for it; tests start without)
+      if (welcome && !welcomeHidden(stateDir) && !state.getPanel('w-welcome')) { try { openExample('welcome', { autoFocus: false }); } catch (e) { log(`could not open the Welcome widget: ${e.message}`); } }
       return actual;
     },
     async close() { sessions.flush(); hostSecrets.close(); widgetSecrets.close(); configGuard.stop(); lock?.release(); lock = null; gitClient.close(); clearInterval(streamWatch); schedules.close(); for (const t of extra.values()) t.stop(); for (const s of subs.values()) s.off(); runs.close(); watches.close(); sources.closeAll(); procs.killAll(); state.close(); bus.close(); term.stop(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },

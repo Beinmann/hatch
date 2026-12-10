@@ -10,7 +10,7 @@ Usage: wallpaper.py STATE_DIR COMMAND [ARG]      (the widget's exec sources call
   auto MINUTES  auto-change interval, 0 = off (persisted in settings.json)
   dark on|off   skip images that are too dark (needs an image tool, see luminance())
   new           download one image in the foreground, do not set it as background; prints {"ok","file","msg"} JSON
-                (used by `hatch-server serve` on the first start; set WALLPAPER_DATA to keep the files out of the widget's data/)
+                (used by the Welcome widget; set WALLPAPER_DATA to keep the files out of the widget's data/)
 
 Sources, tried in this order, each up to TRIES times with a short backoff:
   picsum.photos  random photo, author via its info endpoint

@@ -18,6 +18,7 @@ import { doctor, printChecks } from '../src/doctor.js';
 import { openTypeFor } from '../src/pages.js';
 import { layout, NAME_RE, STEP_STATUS } from '../src/state.js';
 import * as background from '../src/background.js';
+import { resetWelcome } from '../src/welcome.js';
 import * as wsapi from '../src/workspaces.js';
 import * as transparency from '../src/transparency.js';
 import { setPresenter, readPresenter, PresenterError } from '../src/presenter.js';
@@ -170,6 +171,7 @@ clipboard (box -> your browser)
   copy "text" | copy -            put text (or stdin) on the clipboard of the browser; a Copy button appears if the browser needs a click
 other
   notify "text" [--level info|warn|done]
+  welcome [--reset]                 open the Welcome window once (it opens on every start until its "Don't show again"; that choice is ignored here); --reset forgets that choice so it opens on every start again
   upload-dir                        where pasted images land
   doctor                            check tmux, python3, node, server
   panic                             emergency: end all logins, roll the token, remove any leftover view token and pending links (same as hatch-server panic)
@@ -191,7 +193,7 @@ hatch widget open NAME --dock opens it in the dock column instead of as a floati
 
 function parse(argv) {
   const o = { _: [] };
-  const flags = new Set(['json', 'help', 'no-enter', 'text', 'direct', 'wait', 'open', 'always', 'force', 'full', 'fullscreen', 'no-focus', 'dry-run', 'yes', 'no-open', 'all', 'dock', 'abstract', 'combine', 'separate']);
+  const flags = new Set(['json', 'help', 'no-enter', 'text', 'direct', 'wait', 'open', 'always', 'force', 'full', 'fullscreen', 'no-focus', 'dry-run', 'yes', 'no-open', 'all', 'dock', 'abstract', 'combine', 'separate', 'reset']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { o._.push(...argv.slice(i + 1)); break; }
@@ -341,6 +343,7 @@ async function main(argv) {
   const rawCmd = cmd0 === 'w' ? 'widget' : cmd0; // `w` is short for `widget`
   let sub = rawCmd === 'popup' && rawSub === 'create' ? 'new' : (rawCmd === 'widget' && rawSub === 'o' ? 'open' : rawSub); // `widget o` is short for `widget open`
   const cmd = rawCmd === 'popup' ? 'widget' : rawCmd;
+  if (rawCmd === 'help') return console.log(COMMAND_HELP[rawSub] || (rawSub === 'widget' ? WIDGET_HELP : HELP)); // `hatch help [COMMAND]` is `hatch [COMMAND] --help`
   if (rawCmd === 'popup' && (!sub || o.help)) return console.log(COMMAND_HELP.popup);
   if (cmd === 'agent' && !sub) return console.log(COMMAND_HELP.agent);
   if (o.help && COMMAND_HELP[rawCmd]) return console.log(COMMAND_HELP[rawCmd]);
@@ -703,6 +706,12 @@ async function main(argv) {
       const r = await api('POST', '/api/call', { widget: win.props.name, source: 'say', arg: what });
       if (r.value?.code) throw new CliError(`could not tell the noise widget (${r.value.error || 'the command failed'}); if it is an old copy, refresh it with: hatch-server update-widgets noise`);
       return console.log(what === 'stop' ? 'noise stopped' : `${what} noise started in ${win.id}; if the browser blocks audio, click Play in the Noise window once`);
+    }
+    case 'welcome': { // the Welcome widget, once, whatever "Don't show again" says; --reset only removes that choice
+      need(!sub, 'usage: welcome [--reset]');
+      if (o.reset) return console.log(resetWelcome(dir) ? 'welcome choice cleared: the Welcome window opens on every start again' : 'nothing to reset: the Welcome window already opens on every start');
+      const p = await api('POST', '/api/examples/welcome/open', { ...(ws && { ws }) });
+      return say(o, p, `welcome open as ${p.id}`);
     }
     case 'panels': {
       const list = await api('GET', '/api/panels');
