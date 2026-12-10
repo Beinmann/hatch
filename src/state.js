@@ -154,6 +154,7 @@ export function checkPanel(p, id) {
   if (Number.isFinite(p.opacity)) { const o = Math.max(20, Math.min(100, Math.round(p.opacity))); out.opacity = o; } // percent for this window alone; 100 = explicitly opaque (ignores the global transparency); absent = follows the global setting
   if (p.autoFocus === false) out.autoFocus = false;
   if (p.maximized === true) out.maximized = true;
+  if (p.center === true && out.placement === 'float') out.center = true; // opened centered in the visible area (the page computes it); any explicit x moves it away
   if (typeof p.activation === 'string') out.activation = p.activation;
   if (p.minimized === true) out.minimized = true;
   if (typeof p.folder === 'string' && FOLDER_RE.test(p.folder)) out.folder = p.folder; // taskbar folder (flat); a bad name from a hand edit is ignored, the window stays loose
@@ -446,6 +447,7 @@ export function createState(dir, { emit = () => {}, poll = false, log = () => {}
       draft.title = input.title || meta.title || input.props.name;
       // widget.json sets the author's default size; what the user last gave this widget beats it, an explicit size beats both
       const mem = readSizes(dir).sizes[sizeKey(type, input.props, input.id)] || {};
+      if (input.center === undefined && input.x === undefined && input.y === undefined && meta.center === true) draft.center = true;
       for (const k of ['w', 'h', 'placement']) if (input[k] === undefined && meta[k] !== undefined && !(k !== 'placement' && mem[k] !== undefined)) draft[k] = meta[k];
     }
     if (type === 'page' && isObj(draft.props)) draft.props = { ...draft.props, key: newPageKey() }; // the id that authorises serving this window's files; never taken from the caller
@@ -468,7 +470,8 @@ export function createState(dir, { emit = () => {}, poll = false, log = () => {}
     if (isObj(patch) && patch.folder !== undefined && patch.folder !== null && !FOLDER_RE.test(String(patch.folder))) throw Object.assign(new Error('folder must be a name of letters, digits, - and _ (up to 64), or null to take the window out of its folder'), { status: 400 });
     if (isObj(patch) && patch.folderOrder !== undefined && patch.folderOrder !== null && !(Number.isInteger(patch.folderOrder) && patch.folderOrder >= 0)) throw Object.assign(new Error('folderOrder must be a whole number from 0 up (position among the folder\'s members)'), { status: 400 });
     const merged = { ...cur };
-    for (const k of ['title', 'placement', 'x', 'y', 'w', 'h', 'minimized', 'ws', 'sticky', 'autoFocus', 'maximized', 'activation', 'opacity', 'dockOrder', 'folder', 'folderOrder']) if (isObj(patch) && patch[k] !== undefined) merged[k] = patch[k];
+    for (const k of ['title', 'placement', 'x', 'y', 'w', 'h', 'minimized', 'ws', 'sticky', 'autoFocus', 'maximized', 'activation', 'opacity', 'dockOrder', 'folder', 'folderOrder', 'center']) if (isObj(patch) && patch[k] !== undefined) merged[k] = patch[k];
+    if (isObj(patch) && (patch.x !== undefined || patch.y !== undefined) && patch.center !== true) delete merged.center; // placed by hand: no longer centered
     if (isObj(patch?.props)) merged.props = { ...cur.props, ...patch.props };
     if (cur.type === 'page' && cur.props.key) merged.props.key = cur.props.key; // the key is made by the server when the window opens
     const c = checkPanel(merged, id);

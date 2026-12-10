@@ -409,13 +409,13 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
     // the timer is per window unless the combine setting (or options.shared) asks for the one shared window; startTimer opens that itself
     const shared = name === 'timer' && (options?.shared === true || (options?.shared === undefined && readCombine(stateDir)));
     if (exampleMeta.perWindow === true && !shared) {
-      const opts = {}; for (const key of ['w', 'h', 'autoFocus', 'maximized', 'ws', 'placement', 'title', 'before', 'minimized']) if (options?.[key] !== undefined) opts[key] = options[key];
+      const opts = {}; for (const key of ['w', 'h', 'autoFocus', 'maximized', 'ws', 'placement', 'title', 'before', 'minimized', 'center']) if (options?.[key] !== undefined) opts[key] = options[key];
       return openPerWindow(name, exampleMeta, opts);
     }
     if (!fs.existsSync(dir)) { fs.cpSync(path.join(EXAMPLES, name), dir, { recursive: true }); recordShipped(stateDir, name); }
     if (name === 'log-tail') useReadableLog(name);
     const windowOptions = {};
-    for (const key of ['w', 'h', 'autoFocus', 'maximized', 'ws', 'placement', 'minimized']) if (options?.[key] !== undefined) windowOptions[key] = options[key];
+    for (const key of ['w', 'h', 'autoFocus', 'maximized', 'ws', 'placement', 'minimized', 'center']) if (options?.[key] !== undefined) windowOptions[key] = options[key];
     state.rescan(); return state.createPanel({ type: 'widget', props: { name }, ...windowOptions });
   }
   // "top" is a real terminal window (keyboard works): htop when installed, else plain top

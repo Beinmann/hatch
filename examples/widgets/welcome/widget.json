@@ -1,7 +1,7 @@
 {
  "title": "Welcome to Hatch",
- "w": 640,
- "h": 560,
+ "w": 720,
+ "h": 620,
  "placement": "float",
  "sources": [
   {
@@ -17,6 +17,20 @@
    "json": true,
    "timeoutMs": 30000,
    "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} random"
+  },
+  {
+   "name": "job",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 10000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} job"
+  },
+  {
+   "name": "thumb",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 10000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} thumb"
   },
   {
    "name": "clear",
@@ -54,6 +68,14 @@
    "json": true,
    "timeoutMs": 15000,
    "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} dismiss"
+  },
+  {
+   "name": "close",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 10000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} close"
   }
- ]
+ ],
+ "center": true
 }
