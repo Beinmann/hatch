@@ -1,0 +1,59 @@
+{
+ "title": "Welcome to Hatch",
+ "w": 640,
+ "h": 560,
+ "placement": "float",
+ "sources": [
+  {
+   "name": "status",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 10000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} status"
+  },
+  {
+   "name": "random",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 30000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} random"
+  },
+  {
+   "name": "clear",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 15000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} clear"
+  },
+  {
+   "name": "upload",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 20000,
+   "arg": "any",
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} upload \"$HATCH_ARG\""
+  },
+  {
+   "name": "host",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 10000,
+   "arg": "any",
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} host \"$HATCH_ARG\""
+  },
+  {
+   "name": "hostskip",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 10000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} hostskip"
+  },
+  {
+   "name": "dismiss",
+   "kind": "exec",
+   "json": true,
+   "timeoutMs": 15000,
+   "cmd": "python3 {{state}}/widgets/{{widget}}/welcome.py {{state}} {{examples}} dismiss"
+  }
+ ]
+}

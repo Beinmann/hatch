@@ -250,13 +250,11 @@ localHatchHint(choice);
   const owner = liveOwner(stateDir); if (owner) fail(new OwnerError(stateDir, owner).message);
 }
 await confirmStateDir(choice);
-// Terminal only, first start only: offer to allow a host name and to download a background (src/first-start.js).
-await (await import('../src/first-start.js')).firstStart(stateDir);
 // --host, else the host an earlier run saved in config.json (so upgrading changes nothing), else this machine only
 const savedHost = (() => { try { const h = JSON.parse(fs.readFileSync(path.join(stateDir, 'config.json'), 'utf8')).host; return typeof h === 'string' && h ? h : undefined; } catch { return undefined; } })();
 const host = o.host || savedHost || '127.0.0.1';
 let hatch;
-try { hatch = createHatch({ tmuxStatus: o['tmux-status'] === 'true', root: o.root, stateDir, host, port, session: o.session, cwd: path.resolve(o.cwd || process.cwd()) }); }
+try { hatch = createHatch({ tmuxStatus: o['tmux-status'] === 'true', root: o.root, stateDir, host, port, session: o.session, cwd: path.resolve(o.cwd || process.cwd()), welcome: true }); }
 catch (e) { fail(['EACCES', 'EROFS', 'EPERM', 'ENOENT'].includes(e.code) ? `cannot create the state dir ${stateDir} (${e.code}). Run hatch-server in a writable directory or pass --state DIR.` : e.message); }
 let actual;
 try { const r = await listenFromPort(hatch, port, { explicit: explicitPort }); actual = r.port; if (r.moved) console.log(`Port ${port} is in use (another Hatch?), so this instance uses ${actual} and saved it in ${path.join(stateDir, 'config.json')}; hatch commands run from here find it there.`); }
