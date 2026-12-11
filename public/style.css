@@ -355,3 +355,7 @@ button.danger:not(:disabled){background:#dc2626;color:#fff;border-color:#dc2626}
 /* Presenter mode (screenshare): the page zooms its bars and dock; terminal text is scaled in terminal.js, transparency and effects are switched off in app.js */
 .presenting #bar,.presenting #taskbar,.presenting #dock{zoom:var(--pz,1)}
 #presenterchip[hidden]{display:none}
+/* Page zoom for hosted pages (iframe/page windows): the iframe is scaled with CSS, so the browser's per-host zoom is not involved. */
+.framezoom{display:inline-flex;gap:2px;align-items:center;margin-left:auto}
+.zoombar{display:flex;justify-content:flex-end;padding:2px 6px;font-size:12px;border-bottom:1px solid var(--border,#333)}
+.win iframe{overflow:hidden}
