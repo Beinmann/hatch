@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { GIT_SAFE_SHELL } from '../src/git-safe.js';
+import { findRepos } from '../src/git-repos.js';
 import { runClaudeSync, ClaudeError } from '../src/claude-p.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -158,7 +159,7 @@ desktop
   windows transparency 0..100       set the transparency of every window that is open right now (each kept per window, like leader o)
   desktop                           open a set of live gadgets (graph, system, clock, top, git, log) plus the progress panel
 git (Magit-lite window)
-  git [DIR]                         same as: widget open git [--dir DIR] (status window: stage with checkboxes, click a file for its diff, commit)
+  git [PATH]                        one git window per repository: the one containing PATH (default: here) plus submodules and nested repos below it (4 levels, 20 at most); existing windows are brought forward, not duplicated; independent windows, no folder; --name only with one repo (status window: stage with checkboxes, click a file for its diff, commit)
 discover
   tasks [--run NAME]                list package.json scripts and Makefile targets of the server dir; --run opens one in an output window
   ports                             listening TCP ports on the box (and which process owns them)
@@ -337,8 +338,6 @@ async function main(argv) {
   const di = firstPos >= 0 && (argv[firstPos] === 'diff' || argv[firstPos] === 'log' || argv[firstPos] === 'curl') ? firstPos : -1; // only when diff/log IS the command, not an argument of another one
   const diffArgs = di >= 0 ? argv.slice(di + 1) : null;
   const o = parse(diffArgs ? argv.slice(0, di + 1) : argv);
-  // `hatch git [DIR]` is `hatch widget open git [--dir DIR]`: the per-project git widget (one per directory, reused)
-  if (o._[0] === 'git' && !o.help) { const dir = o._[1]; o._ = ['widget', 'open', 'git', ...o._.slice(2)]; if (dir !== undefined && o.dir === undefined) o.dir = dir; }
   const [cmd0, rawSub, ...restArgs] = o._; let rest = restArgs;
   const rawCmd = cmd0 === 'w' ? 'widget' : cmd0; // `w` is short for `widget`
   let sub = rawCmd === 'popup' && rawSub === 'create' ? 'new' : (rawCmd === 'widget' && rawSub === 'o' ? 'open' : rawSub); // `widget o` is short for `widget open`
@@ -380,6 +379,23 @@ async function main(argv) {
   };
 
   switch (cmd) {
+    case 'git': { // `hatch git [PATH]`: one git widget per repository at PATH (the one containing it, plus those below); `widget open git` is the single-directory form
+      // A repository that already has a window in this workspace is brought forward by the server, never duplicated.
+      need([sub, ...rest].filter((x) => x !== undefined).length <= 1, 'usage: hatch git [PATH]');
+      need(o.name === undefined || (typeof o.name === 'string' && o.name.trim()), '--name needs a label: hatch git [PATH] --name "my label"');
+      const given = sub ?? o.dir; need(given === undefined || (typeof given === 'string' && given), 'usage: hatch git [PATH]');
+      const where = path.resolve(given || process.cwd());
+      need(fs.existsSync(where) && fs.statSync(where).isDirectory(), `not a directory: ${where}`);
+      const { repos, truncated } = findRepos(where);
+      need(repos.length, `no git repository at or below ${where}; use hatch widget open git --dir PATH to open the git window for a plain folder`);
+      need(o.name === undefined || repos.length === 1, '--name labels one window; PATH has several repositories, so name them with hatch widget open git --dir REPO --name LABEL');
+      for (const repo of repos) {
+        const p = await api('POST', '/api/examples/git/open', { dir: repo, ...(o.name !== undefined && { label: o.name }), ...(o.dock ? { placement: 'dock' } : {}) });
+        console.log(p.existing ? `${repo}: already exists in this workspace as "${p.title}" (${p.id}), brought forward` : `${repo}: widget ${p.props.name} open as ${p.id}`);
+      }
+      if (truncated) console.error(`hatch: stopped at ${repos.length} repositories; run hatch git on a deeper folder for the rest`);
+      return;
+    }
     case 'progress': {
       // Which plan: --plan NAME, else $HATCH_PLAN, else none (the server then uses the only plan, or refuses when there are several).
       const planName = o.plan || process.env.HATCH_PLAN || '';
