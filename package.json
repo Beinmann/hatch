@@ -10,6 +10,8 @@
     "test": "node test/run.js",
     "test:full": "node scripts/test-full.js",
     "test:stamp": "node scripts/test-full.js --show",
+    "hatch-vet": "node scripts/hatch-vet.js",
+    "hatch-vet:stamp": "node scripts/hatch-vet.js --show",
     "start": "node bin/hatch-server.js serve"
   }
 }

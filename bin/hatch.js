@@ -173,6 +173,7 @@ clipboard (box -> your browser)
   copy "text" | copy -            put text (or stdin) on the clipboard of the browser; a Copy button appears if the browser needs a click
 other
   notify "text" [--level info|warn|done]
+  turn-done [--agent NAME]          notify that an AI turn finished, naming the tmux session:window it ran in; for an agent hook (docs/NOTIFY-HOOK.md); never fails the hook
   welcome [--reset]                 open the Welcome window once (it opens on every start until its "Don't show again"; that choice is ignored here); --reset forgets that choice so it opens on every start again
   upload-dir                        where pasted images land
   doctor                            check tmux, python3, node, server
@@ -742,6 +743,12 @@ async function main(argv) {
       need(!o.level || ['info', 'warn', 'done'].includes(o.level), 'level must be info, warn or done');
       await api('POST', '/api/notify', { text: sub, level: o.level || 'info' });
       return console.log('notified');
+    }
+    case 'turn-done': {
+      // Meant for an agent "turn finished" hook: name where it happened, and stay quiet and successful if the server is away.
+      const where = process.env.TMUX ? spawnSync('tmux', ['display-message', '-p', ...(process.env.TMUX_PANE ? ['-t', process.env.TMUX_PANE] : []), '#S:#W'], { encoding: 'utf8' }).stdout?.trim() : '';
+      try { await api('POST', '/api/notify', { text: `${o.agent || 'AI'} finished${where ? ` in ${where}` : ''}`, level: 'done' }); console.log('notified'); } catch (e) { console.error(`turn-done: ${e.message}`); }
+      return;
     }
     case 'prompt': {
       const list = await api('GET', '/api/commands'); const prompts = list.filter((c) => c.paste);

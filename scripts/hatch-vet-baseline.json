@@ -1,0 +1,31 @@
+{
+  "comment": "Files reviewed by hatch-vet as spawning processes or using the network. A new file fails the vetting until a person has read it and re-run with --update-baseline.",
+  "process": [
+    "bin/hatch-server.js",
+    "bin/hatch.js",
+    "src/ai-palette.js",
+    "src/ai.js",
+    "src/claude-p.js",
+    "src/daemon.js",
+    "src/discover.js",
+    "src/doctor.js",
+    "src/editor.js",
+    "src/git-repos.js",
+    "src/git.js",
+    "src/procs.js",
+    "src/runs.js",
+    "src/server.js",
+    "src/sources.js",
+    "src/terminal.js"
+  ],
+  "network": [
+    "bin/hatch.js",
+    "public/app.js",
+    "public/panels/files.js",
+    "src/find.js",
+    "src/hosts.js",
+    "src/proxy.js",
+    "src/rate-limit.js",
+    "src/server.js"
+  ]
+}
