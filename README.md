@@ -321,6 +321,8 @@ What to keep in mind: the page is code you chose to run in your browser, with th
 `npm test` (a wrapper around `node --test` that uses a temp HOME and drops `HATCH_*` variables) starts real servers on ephemeral ports with `cat` instead of tmux; one test uses real
 tmux when it is installed. Browser-only behaviour (paste, drag, windows, Mermaid rendering) is checked by hand.
 
+The full suite takes about 5 minutes, so for everyday changes run just the related files: `npm test -- test/foo.test.js`. `npm run test:full` runs everything and records when, on which commit and with what result (in the git directory, not committed); `npm run test:stamp` prints that record. Run the full suite every few days or after major changes.
+
 ## Notes and limits
 
 - One pty serves all browsers; its size follows the most recent resize.
