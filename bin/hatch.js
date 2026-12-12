@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { GIT_SAFE_SHELL } from '../src/git-safe.js';
+import { findRepos } from '../src/git-repos.js';
 import { runClaudeSync, ClaudeError } from '../src/claude-p.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -158,6 +159,7 @@ desktop
   windows transparency 0..100       set the transparency of every window that is open right now (each kept per window, like leader o)
   desktop                           open a set of live gadgets (graph, system, clock, top, git, log) plus the progress panel
 git (Magit-lite window)
+  git --list-repos [DIR]            print the git repositories at/below DIR (one path per line, 4 levels, 20 at most), open nothing; for scripts and agents
   git [DIR]                         same as: widget open git [--dir DIR] (status window: stage with checkboxes, click a file for its diff, commit)
 discover
   tasks [--run NAME]                list package.json scripts and Makefile targets of the server dir; --run opens one in an output window
@@ -193,7 +195,7 @@ hatch widget open NAME --dock opens it in the dock column instead of as a floati
 
 function parse(argv) {
   const o = { _: [] };
-  const flags = new Set(['json', 'help', 'no-enter', 'text', 'direct', 'wait', 'open', 'always', 'force', 'full', 'fullscreen', 'no-focus', 'dry-run', 'yes', 'no-open', 'all', 'dock', 'abstract', 'combine', 'separate', 'reset']);
+  const flags = new Set(['json', 'help', 'no-enter', 'text', 'direct', 'wait', 'open', 'always', 'force', 'full', 'fullscreen', 'no-focus', 'dry-run', 'yes', 'no-open', 'all', 'dock', 'abstract', 'combine', 'separate', 'reset', 'list-repos']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { o._.push(...argv.slice(i + 1)); break; }
@@ -337,6 +339,16 @@ async function main(argv) {
   const di = firstPos >= 0 && (argv[firstPos] === 'diff' || argv[firstPos] === 'log' || argv[firstPos] === 'curl') ? firstPos : -1; // only when diff/log IS the command, not an argument of another one
   const diffArgs = di >= 0 ? argv.slice(di + 1) : null;
   const o = parse(diffArgs ? argv.slice(0, di + 1) : argv);
+  // `hatch git --list-repos [DIR]`: a helper for agents. Prints the repositories at/below DIR (one path per line), opens nothing, needs no server.
+  if (o._[0] === 'git' && o['list-repos'] && !o.help) {
+    need(o._.length <= 2, 'usage: hatch git --list-repos [DIR]');
+    const where = path.resolve(o._[1] || process.cwd());
+    need(fs.existsSync(where) && fs.statSync(where).isDirectory(), `not a directory: ${where}`);
+    const { repos, truncated } = findRepos(where);
+    for (const r of repos) console.log(r);
+    if (truncated) console.error(`hatch: stopped at ${repos.length} repositories; run it on a deeper folder for the rest`);
+    return;
+  }
   // `hatch git [DIR]` is `hatch widget open git [--dir DIR]`: the per-project git widget (one per directory, reused)
   if (o._[0] === 'git' && !o.help) { const dir = o._[1]; o._ = ['widget', 'open', 'git', ...o._.slice(2)]; if (dir !== undefined && o.dir === undefined) o.dir = dir; }
   const [cmd0, rawSub, ...restArgs] = o._; let rest = restArgs;
