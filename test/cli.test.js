@@ -29,6 +29,7 @@ test('ui CLI end to end against a real server', async () => {
     r = await ui(['close', 'p1'], { state: s }); assert.equal(r.status, 0);
     r = await ui(['notify', 'done!', '--level', 'done'], { state: s }); assert.equal(r.status, 0, r.stderr);
     r = await ui(['notify', 'x', '--level', 'loud'], { state: s }); assert.equal(r.status, 1);
+    r = await ui(['turn-done', '--agent', 'Claude'], { state: s }); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /notified/);
 
     r = await ui(['progress', 'set', '-'], { state: s, input: 'flowchart LR\n  build --> test\n' }); assert.equal(r.status, 0, r.stderr);
     r = await ui(['progress', 'step', 'build', 'running'], { state: s }); assert.equal(r.status, 0, r.stderr);
