@@ -9,9 +9,12 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hatch-test-home-'));
 const env = { ...process.env, HOME: home, USERPROFILE: home };
 for (const k of Object.keys(env)) if (k.startsWith('HATCH_')) delete env[k];
 
-const files = fs.readdirSync(new URL('.', import.meta.url)).filter((f) => f.endsWith('.test.js')).sort()
+// `npm test -- test/a.test.js test/b.test.js` runs only those files (same isolation); no file argument runs everything.
+const args = process.argv.slice(2);
+const chosen = args.filter((a) => a.endsWith('.test.js'));
+const files = chosen.length ? [] : fs.readdirSync(new URL('.', import.meta.url)).filter((f) => f.endsWith('.test.js')).sort()
   .map((f) => path.join('test', f));
-const child = spawn(process.execPath, ['--test', ...process.argv.slice(2), ...files], { env, stdio: 'inherit' });
+const child = spawn(process.execPath, ['--test', ...args, ...files], { env, stdio: 'inherit' });
 child.on('close', (code, sig) => {
   fs.rmSync(home, { recursive: true, force: true });
   process.exit(sig ? 1 : code);
