@@ -294,7 +294,8 @@ body.zen #progress-strip{display:none}
 .imgview:focus{outline:none}
 .imgview .image-viewport{display:block;min-height:0;position:relative;overscroll-behavior:contain}
 .image-canvas{display:grid;place-items:center;min-width:100%;min-height:100%}
-.imgview .image-canvas img{display:block;max-width:none;max-height:none;transform:none;cursor:zoom-in}
+.imgview .image-canvas img{display:block;max-width:none;max-height:none;transform:none;cursor:default;user-select:none}
+.imgview .image-viewport.panning,.imgview .image-viewport.panning img{cursor:grabbing}
 .image-cap{flex-wrap:wrap;position:relative}
 .imgview .cap .image-name{flex:1;min-width:50px}
 .imgview .cap .image-dimensions{flex:none;color:var(--muted);font-size:10px}

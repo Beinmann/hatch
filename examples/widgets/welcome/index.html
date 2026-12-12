@@ -15,11 +15,12 @@
   code { background: rgba(127,127,127,.2); border-radius: 3px; padding: 0 4px; }
 
   /* shortcuts: a grid of keycaps with a caption each */
-  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-  .key { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
-  .caps { display: flex; gap: 3px; flex: none; }
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+  /* keycaps on top, caption below: text can never run into the keys, at any width */
+  .key { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .caps { display: flex; flex-wrap: wrap; gap: 3px; max-width: 100%; }
   kbd { font: bold 11px/1 var(--mono, monospace); min-width: 14px; text-align: center; padding: 4px 6px 5px; border-radius: 5px; border: 1px solid var(--line); border-bottom-width: 2px; background: rgba(127,127,127,.16); color: var(--fg, #eee); }
-  .key span.cap { color: var(--muted, #888); font-size: 12px; line-height: 1.3; }
+  .key span.cap { color: var(--muted, #888); font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; }
 
   /* the two setup cards */
   .card { display: flex; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
@@ -58,7 +59,8 @@
     <div class="keys">
       <div class="key"><span class="caps"><kbd>Ctrl</kbd><kbd>Space</kbd></span><span class="cap">leader key, then one key</span></div>
       <div class="key"><span class="caps"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>P</kbd></span><span class="cap">command palette: every action and widget</span></div>
-      <div class="key"><span class="caps"><kbd>leader</kbd><kbd>t</kbd></span><span class="cap">terminal</span></div>
+      <div class="key"><span class="caps"><kbd>Ctrl</kbd><kbd>0</kbd></span><span class="cap">go to the terminal</span></div>
+      <div class="key"><span class="caps"><kbd>Ctrl</kbd><kbd>1</kbd><kbd>..</kbd><kbd>9</kbd></span><span class="cap">go to the numbered window (number on its title bar)</span></div>
       <div class="key"><span class="caps"><kbd>leader</kbd><kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd></span><span class="cap">move between windows</span></div>
       <div class="key"><span class="caps"><kbd>leader</kbd><kbd>q</kbd></span><span class="cap">close a window</span></div>
       <div class="key"><span class="caps"><kbd>leader</kbd><kbd>m</kbd></span><span class="cap">minimize a window</span></div>
