@@ -97,6 +97,9 @@ trust, not a hardened service.
   leaving the folder are refused. Widgets must use relative URLs (`data/x.png`), not `/widgets/NAME/...`. Limit: the secret is visible
   to the widget's own code and a proxy's logs; a server restart ends it, so an open widget reloads to get a new one.
 
+## Imported setups are trusted code
+`hatch import` can bring in `schedules.json` (shell commands on a timer), `watches.json`, `commands.json`, `custom.js` (runs in the Hatch page with full API access) and widgets with exec/proc sources. It lists these parts and asks before writing anything (`--yes` for scripts; without a terminal and without `--yes` nothing is written). Import only archives you made or trust.
+
 ## Reporting
 
 Please report problems privately to the repository owner rather than in a public issue.

@@ -912,7 +912,7 @@ async function main(argv) {
       return console.log(`saved ${present.join(', ')} to ${out}`);
     }
     case 'import': {
-      need(sub && fs.existsSync(sub), 'usage: import FILE.tgz [--force]'); const file = path.resolve(sub);
+      need(sub && fs.existsSync(sub), 'usage: import FILE.tgz [--force] [--yes]'); const file = path.resolve(sub);
       const list = spawnSync('tar', ['-tzf', file], { encoding: 'utf8' }); need(list.status === 0, `not a readable tgz: ${file}`);
       const ALLOWED = /^(commands\.json|watches\.json|schedules\.json|bookmarks\.json|custom\.css|custom\.js|layouts(\/|$)|widgets(\/|$))/; // layouts: archives made before that feature was cut still import (it is skipped below)
       const names = list.stdout.split('\n').filter(Boolean).map((n) => n.replace(/^\.\//, ''));
@@ -920,6 +920,19 @@ async function main(argv) {
       // only plain files and folders: a symlink entry could let a later entry write outside the state dir
       const verbose = spawnSync('tar', ['-tvzf', file], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
       const odd = verbose.find((l) => !/^[-d]/.test(l)); need(!odd, `refusing: the archive contains a link or special file (${odd?.split(/\s+/).slice(5).join(' ')})`);
+      // An import is trusted code: schedules and watches run commands by themselves, custom.js runs in the page with full API access, commands.json
+      // is typed into your terminal, and widgets may declare exec/proc sources. Say so and ask before anything is written.
+      const execWidgets = names.filter((n) => /^widgets\/[^/]+\/widget\.json$/.test(n)).filter((n) => /"kind"\s*:\s*"(exec|proc)"/.test(spawnSync('tar', ['-xzOf', file, n], { encoding: 'utf8' }).stdout || '')).map((n) => n.split('/')[1]);
+      const risky = [...['schedules.json', 'watches.json', 'commands.json', 'custom.js'].filter((n) => names.includes(n)).map((n) => `${n}: ${{ 'schedules.json': 'runs shell commands on a timer', 'watches.json': 'runs commands when files change', 'commands.json': 'text typed into your terminal', 'custom.js': 'script that runs in your Hatch page with full access' }[n]}`), ...execWidgets.map((n) => `widget ${n}: declares exec/proc sources (shell commands)`)];
+      if (risky.length) {
+        console.error(`This archive contains parts that run code on this machine:\n${risky.map((x) => `  - ${x}`).join('\n')}\nImport only archives you made or trust.`);
+        if (!o.yes) {
+          if (!process.stdin.isTTY || !process.stderr.isTTY) throw new CliError('there is no terminal to ask on; nothing was imported. Pass --yes to import anyway');
+          const rl = (await import('node:readline/promises')).createInterface({ input: process.stdin, output: process.stderr });
+          const answer = (await rl.question('Import it? [y/N] ')).trim().toLowerCase(); rl.close();
+          if (answer !== 'y' && answer !== 'yes') throw new CliError('nothing imported');
+        }
+      }
       const r = spawnSync('tar', ['-xzf', file, '-C', dir, '--no-same-owner', '--no-same-permissions', '--exclude=layouts', '--exclude=layouts/*', ...(o.force ? [] : ['--skip-old-files'])], { encoding: 'utf8' }); need(r.status === 0, `tar failed: ${(r.stderr || '').trim()}`);
       return console.log(`restored ${names.filter((n) => !n.includes('/') || n.endsWith('/')).length} items into ${dir}${o.force ? ' (overwriting)' : ' (existing files kept; --force overwrites)'}`);
     }

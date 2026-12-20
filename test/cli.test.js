@@ -295,10 +295,12 @@ test('export/import: a setup moves between state dirs without the token; existin
     assert.equal((await ui(['export', out], { state: a.stateDir })).status, 0);
     const listing = spawnSync('tar', ['-tzf', out], { encoding: 'utf8' }).stdout; assert.doesNotMatch(listing, /config\.json|uploads|log/); assert.match(listing, /commands\.json/); assert.match(listing, /widgets\/w1\/index\.html/);
     fs.writeFileSync(path.join(b.stateDir, 'custom.css'), 'KEEP ME');
-    const r = await ui(['import', out], { state: b.stateDir }); assert.equal(r.status, 0, r.stderr);
+    const declined = await ui(['import', out], { state: b.stateDir }); assert.equal(declined.status, 1); assert.match(declined.stderr, /run code|commands\.json/); assert.match(declined.stderr, /nothing was imported/);
+    assert.ok(!fs.existsSync(path.join(b.stateDir, 'widgets/w1')), 'declined: nothing written');
+    const r = await ui(['import', out, '--yes'], { state: b.stateDir }); assert.equal(r.status, 0, r.stderr);
     assert.equal((await b.call('GET', '/api/commands')).data[0].name, 'tests'); assert.ok(fs.existsSync(path.join(b.stateDir, 'widgets/w1/index.html')));
     assert.equal(fs.readFileSync(path.join(b.stateDir, 'custom.css'), 'utf8'), 'KEEP ME', 'an existing file is kept');
-    assert.equal((await ui(['import', out, '--force'], { state: b.stateDir })).status, 0); assert.equal(fs.readFileSync(path.join(b.stateDir, 'custom.css'), 'utf8'), ':root{--accent:red}');
+    assert.equal((await ui(['import', out, '--force', '--yes'], { state: b.stateDir })).status, 0); assert.equal(fs.readFileSync(path.join(b.stateDir, 'custom.css'), 'utf8'), ':root{--accent:red}');
     const evil = tmp(); fs.writeFileSync(path.join(evil, 'config.json'), '{"token":"x"}'); const evilTgz = path.join(tmp(), 'evil.tgz'); spawnSync('tar', ['-czf', evilTgz, '-C', evil, 'config.json']);
     const bad = await ui(['import', evilTgz], { state: b.stateDir }); assert.equal(bad.status, 1); assert.match(bad.stderr, /not part of a Hatch setup/);
     assert.equal((await ui(['import', path.join(evil, 'config.json')], { state: b.stateDir })).status, 1, 'not a tgz');
