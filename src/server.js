@@ -35,6 +35,7 @@ import * as wsapi from './workspaces.js';
 import { createLimits } from './limits.js';
 import { createAi } from './ai.js';
 import { planPalette, runCommands, buildContext } from './ai-palette.js';
+import { crossSiteReason, isJsonType } from './csrf.js';
 import { parseProxyPath, proxyHttp, proxyUpgrade } from './proxy.js';
 import { acquireLock } from './instance-guard.js';
 import { createConfigGuard } from './config-guard.js';
@@ -76,6 +77,8 @@ function readBody(req, limit) {
 async function readJson(req, limit = 1024 * 1024) {
   const buf = await readBody(req, limit);
   if (!buf.length) return {};
+  // cookie-only callers are browsers: they must send application/json (CLI/MCP use the x-token header, which a cross-site page cannot add)
+  if (!req.headers['x-token'] && req.headers.cookie && !isJsonType(req.headers['content-type'])) throw new HttpError(415, 'send the body as Content-Type: application/json');
   let v; try { v = JSON.parse(buf.toString('utf8')); } catch (e) { throw new HttpError(400, `invalid JSON body: ${e.message}`); }
   return v && typeof v === 'object' ? v : {}; // null, numbers and strings count as an empty body
 }
@@ -1092,10 +1095,12 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
   const server = http.createServer(async (req, res) => {
     try {
       if (!hostAllowed(req.headers.host, allowedHosts)) throw new HttpError(403, hostRefusedMessage(req.headers.host));
-      await route(req, res, new URL(req.url, 'http://x'));
+      let url; try { url = new URL(req.url, 'http://x'); } catch { throw new HttpError(400, 'bad request URL'); } // e.g. "GET //": no stack in the log
+      const why = crossSiteReason(req, { proxy: !!parseProxyPath(url.pathname) }); if (why) throw new HttpError(403, why);
+      await route(req, res, url);
     } catch (e) {
       const status = e.status || (e instanceof TerminalError ? 400 : 500);
-      if (status === 500) log(`500 ${req.method} ${req.url}: ${e.stack || e}`);
+      if (status === 500) log(`500 ${req.method} ${String(req.url).split('?')[0]}: ${e.stack || e}`); // the query may hold a ?t= token
       if (res.headersSent) return res.end();
       json(res, status, { error: e.message });
     }
@@ -1109,8 +1114,11 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
     const ok = isAuthed(req); if (!ok && presented) countFail(key, 'token'); return ok;
   }
   server.on('upgrade', (req, socket, head) => {
-    const u = new URL(req.url, 'http://x'); let prox = parseProxyPath(u.pathname);
+    const deny = () => { socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); };
+    let u; try { u = new URL(req.url, 'http://x'); } catch { return deny(); }
+    let prox = parseProxyPath(u.pathname);
     if (prox) prox = { ...prox, rest: prox.rest + u.search };
+    if (prox && crossSiteReason(req, { proxy: true, upgrade: true })) return deny();
     if (!prox || !hostAllowed(req.headers.host, allowedHosts) || !upgradeAuthed(req) || prox.port === server.address()?.port) { socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
     proxyUpgrade(req, socket, head, prox);
   });
