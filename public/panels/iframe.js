@@ -21,6 +21,11 @@ export default {
           u.port ? el('button', { type: 'button', title: 'Hatch forwards to the box\'s own port', onclick: () => ctx.patch(p.id, { props: { url: `/proxy/${u.port}${u.pathname}${u.search}` } }) }, 'Use the Hatch proxy') : null,
           el('button', { type: 'button', onclick: () => { u.hostname = location.hostname; ctx.patch(p.id, { props: { url: u.href } }); } }, `Use ${location.hostname}`));
       }
+      // Only http(s) and /proxy/ are shown (a javascript: or data: URL would run in Hatch's page). A page on Hatch's own origin gets no
+      // allow-same-origin, so it cannot reach the API even if it is a proxied app; foreign sites keep their own origin (cookies, storage).
+      const ok = u && /^https?:$/.test(u.protocol);
+      frame.setAttribute('sandbox', `allow-scripts allow-forms allow-popups allow-modals allow-downloads${ok && u.origin !== location.origin ? ' allow-same-origin' : ''}`);
+      if (!ok) { banner.hidden = false; banner.replaceChildren(`This window's URL is not http(s) and is not shown: ${String(url).slice(0, 80)}`); frame.removeAttribute('src'); return; }
       if (frame.getAttribute('src') !== url) frame.src = url; // a zoom change must not reload the page
     };
     show(panel);

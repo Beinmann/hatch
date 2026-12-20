@@ -201,3 +201,9 @@ test('dockOrder is a non-negative integer, patchable and persisted', () => {
   assert.equal(st.patchPanel(p.id, { dockOrder: 3 }).dockOrder, 3);
   assert.equal(JSON.parse(fs.readFileSync(path.join(layout(dir).panels, `${p.id}.json`), 'utf8')).dockOrder, 3); st.close();
 });
+
+test('iframe panels accept http(s) and /proxy/ URLs only', async () => {
+  const { checkPanel } = await import('../src/state.js');
+  for (const url of ['http://localhost:3000/', 'https://example.com/a?b=1', '/proxy/3000/', '/proxy/3000']) assert.ok(checkPanel({ type: 'iframe', props: { url } }, 'p1').panel, url);
+  for (const url of ['javascript:alert(1)', 'data:text/html,<script>1</script>', '//evil.example/', '/api/info', '/proxy/', 'file:///etc/passwd', ' http://x', 'JaVaScRiPt:1']) assert.match(checkPanel({ type: 'iframe', props: { url } }, 'p1').error || '', /http\(s\)/, url);
+});

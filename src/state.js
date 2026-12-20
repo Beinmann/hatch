@@ -124,6 +124,8 @@ export function saveConfig(dir, cfg) { atomicWrite(layout(dir).config, `${JSON.s
 const parseJson = (file) => {
   try { return { ok: true, value: JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (e) { return { ok: false, error: e.message }; }
 };
+/** An iframe panel may show http(s) pages and the Hatch proxy (/proxy/PORT/...), nothing else: a javascript: or data: URL would run in Hatch's own page. */
+export const iframeUrlOk = (u) => typeof u === 'string' && (/^https?:\/\/[^\s]+$/i.test(u) || /^\/proxy\/\d{1,5}(\/|\?|#|$)/.test(u));
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
 /** Normalises a panel object from a file or the API. Returns { panel } or { error }. */
@@ -133,6 +135,7 @@ export function checkPanel(p, id) {
   const props = isObj(p.props) ? p.props : {};
   if (p.type === 'image' && typeof props.src !== 'string') return { error: 'image panels need props.src' };
   if (p.type === 'iframe' && typeof props.url !== 'string') return { error: 'iframe panels need props.url' };
+  if (p.type === 'iframe' && !iframeUrlOk(props.url)) return { error: 'iframe props.url must be an http(s) URL or a /proxy/PORT/ path (javascript:, data: and other schemes are refused)' };
   if (p.type === 'widget' && !NAME_RE.test(String(props.name))) return { error: 'widget panels need props.name (letters, digits, - and _)' };
   if (p.type === 'progress' && props.plan !== undefined && !NAME_RE.test(String(props.plan))) return { error: 'progress panels take an optional props.plan (letters, digits, - and _)' };
   if (p.type === 'note' && typeof props.markdown !== 'string') return { error: 'note panels need props.markdown' };

@@ -36,7 +36,7 @@ import { createLimits } from './limits.js';
 import { createAi } from './ai.js';
 import { planPalette, runCommands, buildContext } from './ai-palette.js';
 import { crossSiteReason, isJsonType } from './csrf.js';
-import { parseProxyPath, proxyHttp, proxyUpgrade } from './proxy.js';
+import { parseProxyPath, parseProxyResPath, proxyHttp, proxyUpgrade, answerPreflight } from './proxy.js';
 import { acquireLock } from './instance-guard.js';
 import { createConfigGuard } from './config-guard.js';
 import { createSessions } from './sessions.js';
@@ -539,6 +539,21 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
     return serveFile(res, widgetTarget(name, rel), { 'content-security-policy': WIDGET_CSP, 'access-control-allow-origin': '*' }, req); // CORS: module scripts from the opaque origin
   }
 
+  // ---- /proxy: local apps run sandboxed; their sub-resources come back through /proxy-r/SECRET/PORT/ (see src/proxy.js) ----
+  const proxySecrets = createHostSecrets({ idleMs: 60 * 60 * 1000, maxMs: 24 * 60 * 60 * 1000, max: 1000 });
+  const proxyPortOk = (port) => port !== server.address()?.port && (!Array.isArray(cfg.proxyPorts) || cfg.proxyPorts.includes(port)); // config.json "proxyPorts": [3000, ...] limits the ports (default: any but Hatch's own)
+  const proxyRefused = (port) => (port === server.address()?.port ? 'refusing to proxy Hatch to itself' : `port ${port} is not in "proxyPorts" of config.json`);
+  function serveProxy(req, res, prox, url) { // authenticated: the page or file is handed out sandboxed; HTML gets a fresh secret path for its sub-resources
+    if (!proxyPortOk(prox.port)) throw new HttpError(prox.port === server.address()?.port ? 400 : 403, proxyRefused(prox.port));
+    return proxyHttp(req, res, { ...prox, rest: prox.rest + url.search }, { selfPort: server.address()?.port, base: true, prefix: () => `/proxy-r/${proxySecrets.issue(String(prox.port))}/${prox.port}` });
+  }
+  function serveProxyResource(req, res, pr, url) { // /proxy-r/SECRET/PORT/...: no cookie (a sandboxed page has none), the secret is the credential
+    if (!proxySecrets.check(pr.secret, String(pr.port))) throw new HttpError(404, 'not found');
+    if (!proxyPortOk(pr.port)) throw new HttpError(403, proxyRefused(pr.port));
+    if (req.method === 'OPTIONS' && req.headers['access-control-request-method']) return answerPreflight(req, res);
+    return proxyHttp(req, res, { port: pr.port, rest: pr.rest + url.search }, { selfPort: server.address()?.port, base: true, cors: true, prefix: `/proxy-r/${pr.secret}/${pr.port}` });
+  }
+
   // ---- sessions and cookies ----
   const COOKIE_BASE = 'Path=/; HttpOnly; SameSite=Strict';
   const CLEAR_COOKIE = `hatch_token=; ${COOKIE_BASE}; Max-Age=0`; // the old cookie held the raw token
@@ -570,6 +585,7 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
     if (p === '/shot.js') return serveFile(res, path.join(PUBLIC, 'shot.js'), {}, req);
     // /widgets-r/SECRET/NAME/...: the files of a widget page that was just handed out (see serveWidget); the secret in the path is the credential
     if (p.startsWith('/widgets-r/')) return serveWidgetResource(req, res, p);
+    { const pr = parseProxyResPath(p); if (pr) return serveProxyResource(req, res, pr, url); }
 
     // HTML page windows: /page/KEY/relative/path, token-free like widgets (see pages.js); the KEY of an open page window is the authorisation
     if (p.startsWith('/page/')) {
@@ -644,7 +660,7 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
     if (p.startsWith('/host/')) return serveHosted(req, res, p);
     if (p.startsWith('/widgets/')) return serveWidget(req, res, p);
     const prox = parseProxyPath(p);
-    if (prox) return proxyHttp(req, res, { ...prox, rest: prox.rest + url.search }, { selfPort: server.address()?.port });
+    if (prox) return serveProxy(req, res, prox, url);
 
     // ---- API ----
     if (p.startsWith('/api/')) {
@@ -1053,11 +1069,11 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
       if (p === '/api/auth/once' && m === 'POST') return json(res, 200, codes.issue());
       if (p === '/api/auth/once' && m === 'DELETE') return json(res, 200, { revoked: codes.clear() });
       if (p === '/api/auth/rotate-token' && m === 'POST') {
-        const next = rotateTokenFile(stateDir); cfg.token = next; const ended = sessions.revokeAll(); codes.clear(); hostSecrets.clear(); widgetSecrets.clear(); log(`token rotated: ${ended} session${ended === 1 ? '' : 's'} ended`);
+        const next = rotateTokenFile(stateDir); cfg.token = next; const ended = sessions.revokeAll(); codes.clear(); hostSecrets.clear(); widgetSecrets.clear(); proxySecrets.clear(); log(`token rotated: ${ended} session${ended === 1 ? '' : 's'} ended`);
         return json(res, 200, { token: next, ended });
       }
       if (p === '/api/auth/panic' && m === 'POST') { // emergency: nothing issued before this moment keeps working
-        const view = hasViewToken(stateDir); const next = rotateTokenFile(stateDir); cfg.token = next; const ended = sessions.revokeAll(); const links = codes.clear(); hostSecrets.clear(); widgetSecrets.clear();
+        const view = hasViewToken(stateDir); const next = rotateTokenFile(stateDir); cfg.token = next; const ended = sessions.revokeAll(); const links = codes.clear(); hostSecrets.clear(); widgetSecrets.clear(); proxySecrets.clear();
         log(`PANIC: token rolled, view token ${view ? 'removed' : 'absent'}, ${ended} session${ended === 1 ? '' : 's'} ended`);
         return json(res, 200, { ended, links, view });
       }
@@ -1096,7 +1112,7 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
     try {
       if (!hostAllowed(req.headers.host, allowedHosts)) throw new HttpError(403, hostRefusedMessage(req.headers.host));
       let url; try { url = new URL(req.url, 'http://x'); } catch { throw new HttpError(400, 'bad request URL'); } // e.g. "GET //": no stack in the log
-      const why = crossSiteReason(req, { proxy: !!parseProxyPath(url.pathname) }); if (why) throw new HttpError(403, why);
+      const why = crossSiteReason(req, { proxy: !!(parseProxyPath(url.pathname) || parseProxyResPath(url.pathname)) }); if (why) throw new HttpError(403, why);
       await route(req, res, url);
     } catch (e) {
       const status = e.status || (e instanceof TerminalError ? 400 : 500);
@@ -1116,10 +1132,11 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
   server.on('upgrade', (req, socket, head) => {
     const deny = () => { socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); };
     let u; try { u = new URL(req.url, 'http://x'); } catch { return deny(); }
-    let prox = parseProxyPath(u.pathname);
+    const res = parseProxyResPath(u.pathname); let prox = res || parseProxyPath(u.pathname);
     if (prox) prox = { ...prox, rest: prox.rest + u.search };
     if (prox && crossSiteReason(req, { proxy: true, upgrade: true })) return deny();
-    if (!prox || !hostAllowed(req.headers.host, allowedHosts) || !upgradeAuthed(req) || prox.port === server.address()?.port) { socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    if (!prox || !hostAllowed(req.headers.host, allowedHosts) || !proxyPortOk(prox.port)) return deny();
+    if (res ? !proxySecrets.check(res.secret, String(res.port)) : !upgradeAuthed(req)) return deny(); // a page's secret path, or the usual login
     proxyUpgrade(req, socket, head, prox);
   });
 
@@ -1142,7 +1159,7 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
       if (welcome && !welcomeHidden(stateDir) && !state.getPanel('w-welcome')) { try { openExample('welcome', { autoFocus: false }); } catch (e) { log(`could not open the Welcome widget: ${e.message}`); } }
       return actual;
     },
-    async close() { sessions.flush(); hostSecrets.close(); widgetSecrets.close(); configGuard.stop(); lock?.release(); lock = null; gitClient.close(); clearInterval(streamWatch); schedules.close(); for (const t of extra.values()) t.stop(); for (const s of subs.values()) s.off(); runs.close(); watches.close(); sources.closeAll(); procs.killAll(); state.close(); bus.close(); term.stop(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
+    async close() { sessions.flush(); hostSecrets.close(); widgetSecrets.close(); proxySecrets.close(); configGuard.stop(); lock?.release(); lock = null; gitClient.close(); clearInterval(streamWatch); schedules.close(); for (const t of extra.values()) t.stop(); for (const s of subs.values()) s.off(); runs.close(); watches.close(); sources.closeAll(); procs.killAll(); state.close(); bus.close(); term.stop(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
     baseUrl,
     get configGuardRunning() { return configGuard.running; },
   };

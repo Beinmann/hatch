@@ -101,7 +101,7 @@ the events carry `workspaces`, `presence` (`{counts}`), `activity` (`{terminal}`
 
 ## Proxy
 
-`/proxy/PORT/path` forwards (HTTP and WebSocket upgrade) to `127.0.0.1:PORT` on the box; needs the token.
+`/proxy/PORT/path` forwards (HTTP and WebSocket upgrade) to `127.0.0.1:PORT` on the box; needs the token. Responses are sandboxed (CSP `sandbox`, opaque origin): HTML gets root-absolute URLs, a `<base>` and redirects pointed at `/proxy-r/SECRET/PORT/...`, a per-load secret path that needs no cookie and is bound to that port. The proxied app therefore has no cookies or storage of its own and cannot call the Hatch API. `config.json` `proxyPorts: [3000, ...]` limits the reachable ports (default: any except Hatch's own). State-changing requests from a browser must be same-origin (`Origin` / `Sec-Fetch-Site`) and send `application/json`; the CLI's `x-token` requests are not affected.
 
 
 ### Widget window preferences
