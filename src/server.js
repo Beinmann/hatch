@@ -182,6 +182,7 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
   // ---- images by path ----
   function serveImage(res, p) {
     if (!path.isAbsolute(p)) throw new HttpError(400, 'path must be absolute');
+    p = path.resolve(p); // "<uploads>/../../x.png" must not pass the uploads exemption below
     if (fsapi.getRoot() && !p.startsWith(l.uploads + path.sep) && path.dirname(p) !== stateDir) { try { fsapi.abs(p); } catch (e) { throw new HttpError(e.status || 403, e.message); } } // uploads stay viewable
     let fd;
     try {

@@ -107,6 +107,19 @@ test('--root confines the file APIs, symlinks included; uploads stay viewable', 
     assert.equal(fs.readFileSync(path.join(root, 'in.txt'), 'utf8'), 'updated');
     assert.equal((await call('GET', `/api/fs/download?path=${q(path.join(outside, 'out.txt'))}`)).status, 403);
     assert.equal((await call('GET', `/api/file?path=${q(path.join(outside, 'p.png'))}`)).status, 403);
+    // dot-dot after the uploads folder must not pass the uploads exemption; a real upload still can be viewed
+    fs.writeFileSync(path.join(base, 'secret.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]));
+    const uploads = path.join(base, '.hatch', 'uploads'); fs.mkdirSync(uploads, { recursive: true });
+    assert.equal((await call('GET', `/api/file?path=${q(`${uploads}/../../secret.png`)}`)).status, 403, 'uploads/../.. escape');
+    fs.writeFileSync(path.join(uploads, 'ok.png'), fs.readFileSync(path.join(base, 'secret.png')));
+    assert.equal((await call('GET', `/api/file?path=${q(path.join(uploads, 'ok.png'))}`)).status, 200, 'an upload is still viewable');
+    // overwrite through a link that points out of the root is refused and leaves the target alone; a link inside is followed atomically
+    const { saveFile } = await import('../src/files.js');
+    fs.symlinkSync(path.join(outside, 'out.txt'), path.join(root, 'escape.txt'));
+    assert.throws(() => saveFile(root, 'escape.txt', Buffer.from('pwned'), true), /outside|root/i);
+    assert.equal(fs.readFileSync(path.join(outside, 'out.txt'), 'utf8'), 'nope');
+    saveFile(root, 'alias.txt', Buffer.from('via link'), true);
+    assert.ok(fs.lstatSync(path.join(root, 'alias.txt')).isSymbolicLink()); assert.equal(fs.readFileSync(path.join(root, 'in.txt'), 'utf8'), 'via link');
     assert.equal((await call('GET', '/api/info')).data.root, fs.realpathSync(root));
   } finally { await hatch.close(); setRoot(null); }
 });

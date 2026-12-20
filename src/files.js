@@ -88,7 +88,12 @@ export function saveFile(dir, name, buf, overwrite = false) {
   const target = path.join(dir, base);
   try {
     if (!fs.statSync(dir).isDirectory()) throw new FsError(400, `not a directory: ${dir}`);
-    fs.writeFileSync(target, buf, { flag: overwrite ? 'w' : 'wx' });
+    if (!overwrite) { fs.writeFileSync(target, buf, { flag: 'wx' }); return { path: target, bytes: buf.length }; }
+    // Overwrite: never write through a link to somewhere else. A link is resolved and the real file must be allowed (--root); the
+    // write goes to a temp file that replaces the target, so a failed upload cannot leave a truncated file.
+    let real = target; let mode;
+    try { const st = fs.lstatSync(target); if (!st.isFile() && !st.isSymbolicLink()) throw new FsError(400, `not a regular file: ${target}`); real = abs(fs.realpathSync(target)); mode = fs.statSync(real).mode & 0o777; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    atomicWrite(real, buf, { mode });
     return { path: target, bytes: buf.length };
   } catch (e) { if (e.code === 'EEXIST') throw new FsError(409, `${base} already exists in ${dir}`); return wrap(e, target); }
 }
