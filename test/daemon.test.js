@@ -120,3 +120,15 @@ test('clear refuses while a server runs on the state dir (daemon pid or answerin
     assert.ok(fs.existsSync(path.join(state, 'config.json')), 'state untouched');
   } finally { srv.close(); }
 });
+
+test('stop escalates to SIGKILL when the server ignores SIGTERM', { timeout: 30000 }, async () => {
+  const { spawn } = await import('node:child_process'); const d = tmp(); const state = path.join(d, '.hatch'); fs.mkdirSync(state, { recursive: true });
+  const script = path.join(d, 'hatch-stuck.js'); fs.writeFileSync(script, "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
+  const child = spawn(process.execPath, [script, 'serve', '--state', state], { stdio: 'ignore', cwd: d });
+  try {
+    fs.writeFileSync(path.join(state, 'hatch.pid'), `${child.pid}\n`);
+    await new Promise((r) => setTimeout(r, 300)); assert.equal(runningPid(state), child.pid);
+    assert.equal(await stop(state), true); assert.equal(runningPid(state), null);
+    await new Promise((r) => setTimeout(r, 200)); assert.throws(() => process.kill(child.pid, 0), /ESRCH/, 'the process is gone');
+  } finally { try { child.kill('SIGKILL'); } catch { /* gone */ } }
+});
