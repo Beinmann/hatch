@@ -79,3 +79,34 @@ test('server recovers invalid configuration and exposes its recovery warning', a
     assert.equal(readConfig(stateDir).port, h.port);
   } finally { await h.close(); fs.rmSync(project, { recursive: true, force: true }); }
 });
+
+test('an empty or truncated config.json brings the token back from the last known good copy; a rotation is not undone', async () => {
+  const { rotateTokenFile } = await import('../src/token.js');
+  for (const damaged of ['', '{"port":70', 'null']) {
+    const dir = tmp(); const file = path.join(dir, 'config.json');
+    try {
+      const first = loadConfig(dir); // writes config.json and the private last-good copy
+      assert.equal(fs.statSync(path.join(dir, 'config.last-good.json')).mode & 0o777, 0o600);
+      fs.writeFileSync(file, damaged); const warnings = [];
+      const again = loadConfig(dir, {}, { warn: (m) => warnings.push(m) });
+      assert.equal(again.token, first.token, `token kept after ${JSON.stringify(damaged)}`); assert.match(warnings[0], /restored from the last known good/);
+      assert.equal(fs.readFileSync(path.join(dir, backups(dir)[0]), 'utf8'), damaged);
+      const next = rotateTokenFile(dir); fs.writeFileSync(file, damaged);
+      assert.equal(loadConfig(dir).token, next, 'the rotated token, not the revoked one, comes back');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('without any earlier copy a damaged config still starts, and the warning says the token is new', () => {
+  const dir = tmp(); const warnings = [];
+  try { fs.writeFileSync(path.join(dir, 'config.json'), ''); loadConfig(dir, {}, { warn: (m) => warnings.push(m) }); assert.match(warnings[0], /NEW login token/); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('atomicWrite fsyncs the file before the rename', async (t) => {
+  const { atomicWrite } = await import('../src/state.js'); const dir = tmp(); const order = [];
+  try {
+    const fsync = fs.fsyncSync; const rename = fs.renameSync;
+    t.mock.method(fs, 'fsyncSync', (fd) => { order.push('fsync'); return fsync(fd); }); t.mock.method(fs, 'renameSync', (a, b) => { order.push('rename'); return rename(a, b); });
+    atomicWrite(path.join(dir, 'x.json'), '{}'); assert.equal(order[0], 'fsync'); assert.ok(order.indexOf('rename') > 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

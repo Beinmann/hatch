@@ -47,6 +47,11 @@ export const layout = (dir) => ({
   log: path.join(dir, 'log'),
 });
 
+/** Makes a rename durable. Best effort: some platforms and file systems refuse to fsync a directory. */
+function syncDir(dir) {
+  let fd; try { fd = fs.openSync(dir, 'r'); fs.fsyncSync(fd); } catch { /* not supported here */ } finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* ignore */ } } }
+}
+
 /** Publish a complete file with its final permissions; failed writes leave the destination intact. */
 export function atomicWrite(file, data, { mode } = {}) {
   if (mode === undefined) {
@@ -60,8 +65,10 @@ export function atomicWrite(file, data, { mode } = {}) {
     fd = fs.openSync(tmp, 'wx', 0o600); created = true;
     fs.writeFileSync(fd, data);
     fs.fchmodSync(fd, mode ?? (0o666 & ~process.umask()));
+    fs.fsyncSync(fd); // the data is on disk before the rename publishes it: a crash or power loss must not leave an empty file
     fs.closeSync(fd); fd = undefined;
     fs.renameSync(tmp, file); created = false;
+    syncDir(path.dirname(file));
   } finally {
     if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* retain the original failure */ } }
     if (created) { try { fs.unlinkSync(tmp); } catch { /* best effort after an I/O failure */ } }
@@ -84,6 +91,8 @@ export function projectSession(dir) {
   return `hatch-${project}-${hash}`;
 }
 
+const LAST_GOOD = 'config.last-good.json'; // private copy of the last config that had a valid token, for recovery after a damaged write
+const validToken = (t) => typeof t === 'string' && t.length >= 16 && !/[\s;"\\\x00-\x1f\x7f-\uffff]/.test(t);
 export function loadConfig(dir, overrides = {}, { warn = () => {} } = {}) {
   const l = ensureLayout(dir);
   let cfg = {}; let original; let newToken = false; const problems = [];
@@ -94,7 +103,7 @@ export function loadConfig(dir, overrides = {}, { warn = () => {} } = {}) {
     catch { problems.push('invalid JSON'); }
     if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) { problems.push('configuration must be a JSON object'); cfg = {}; }
   }
-  if (typeof cfg.token !== 'string' || cfg.token.length < 16 || /[\s;"\\\x00-\x1f\x7f-\uffff]/.test(cfg.token)) {
+  if (!validToken(cfg.token)) {
     if (cfg.token !== undefined) problems.push('invalid token');
     cfg.token = crypto.randomBytes(16).toString('hex'); newToken = true;
   }
@@ -105,6 +114,15 @@ export function loadConfig(dir, overrides = {}, { warn = () => {} } = {}) {
     problems.push('allowedHosts must be an array of host names');
     cfg.allowedHosts = Array.isArray(cfg.allowedHosts) ? cfg.allowedHosts.filter((host) => typeof host === 'string') : [];
   }
+  // A config.json that exists but is empty or damaged (typically a crash during a write) must not silently end every login: the token
+  // comes back from the last known good copy when there is one; otherwise a new one is made and the warning says so.
+  let restored = false;
+  if (newToken && original !== undefined) {
+    try {
+      const good = JSON.parse(fs.readFileSync(path.join(dir, LAST_GOOD), 'utf8'));
+      if (validToken(good.token)) { cfg = { ...good, ...cfg, token: good.token }; newToken = false; restored = true; }
+    } catch { /* no usable copy */ }
+  }
   cfg.session = overrides.session || cfg.session || projectSession(l.dir);
   if (overrides.port !== undefined) cfg.port = overrides.port;
   if (overrides.host) cfg.host = overrides.host;
@@ -114,12 +132,14 @@ export function loadConfig(dir, overrides = {}, { warn = () => {} } = {}) {
     atomicWrite(path.join(dir, backup), original, { mode: 0o600 });
   }
   atomicWrite(l.config, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
+  saveLastGood(dir, cfg);
   if (newToken) atomicWrite(path.join(dir, 'token-changed'), `${new Date().toISOString()}\n`); // keep in step with token.js
-  if (backup) warn(`Recovered ${problems.join('; ')}. Original saved in ${backup}; review that backup to restore any needed settings.`);
+  if (backup) warn(`Recovered ${problems.join('; ')}. Original saved in ${backup}; review that backup to restore any needed settings.${restored ? ' The login token was restored from the last known good copy.' : newToken && original !== undefined ? ' A NEW login token was made (no earlier copy existed): every browser must log in again with `hatch-server token`.' : ''}`);
   return cfg;
 }
 
-export function saveConfig(dir, cfg) { atomicWrite(layout(dir).config, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 }); }
+export function saveLastGood(dir, cfg) { try { if (validToken(cfg.token)) atomicWrite(path.join(dir, LAST_GOOD), `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 }); } catch { /* a copy that cannot be written must not stop the server */ } }
+export function saveConfig(dir, cfg) { atomicWrite(layout(dir).config, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 }); saveLastGood(dir, cfg); }
 
 const parseJson = (file) => {
   try { return { ok: true, value: JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (e) { return { ok: false, error: e.message }; }

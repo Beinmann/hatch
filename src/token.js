@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { atomicWrite } from './state.js';
+import { atomicWrite, saveLastGood } from './state.js';
 
 export const TOKEN_MAX_AGE_DAYS = 30;
 const STAMP = 'token-changed'; // one ISO timestamp; the token itself is never read to make it
@@ -16,6 +16,7 @@ export function rotateTokenFile(stateDir) {
   const token = crypto.randomBytes(16).toString('hex');
   const next = { ...cfg, token }; delete next.viewToken;
   atomicWrite(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  saveLastGood(stateDir, next); // the recovery copy must not bring the rotated (revoked) token back
   touchTokenStamp(stateDir);
   return token;
 }
