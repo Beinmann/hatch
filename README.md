@@ -10,7 +10,7 @@ progress diagram that Claude updates, file browser and editor, output windows fo
 ("show me live CPU state"), a command palette, notifications and more. Claude drives the page with a small CLI,
 `hatch` (or the MCP server `hatch-mcp`). It is mostly a tool for my own use, shared as is.
 
-Zero npm dependencies: Node 20+, python3 (standard library, for the pty), tmux, and vendored xterm.js and Mermaid.
+Zero npm dependencies: Node 20+, python3 3.9+ (standard library, for the pty), tmux, and vendored xterm.js and Mermaid.
 
 **Precondition: you know tmux.** Hatch shows one tmux session in the page but provides no window navigation (no tab strip, no "new window" button). Create and switch tmux windows yourself with the prefix key and tmux commands (`new-window`, `select-window`, ...).
 

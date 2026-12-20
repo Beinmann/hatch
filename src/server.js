@@ -35,6 +35,7 @@ import * as wsapi from './workspaces.js';
 import { createLimits } from './limits.js';
 import { createAi } from './ai.js';
 import { planPalette, runCommands, buildContext } from './ai-palette.js';
+import { uncaughtCount } from './shutdown.js';
 import { crossSiteReason, isJsonType } from './csrf.js';
 import { parseProxyPath, parseProxyResPath, proxyHttp, proxyUpgrade, answerPreflight } from './proxy.js';
 import { acquireLock } from './instance-guard.js';
@@ -665,7 +666,7 @@ export function createHatch({ tmuxStatus = false, root = null, stateDir, port = 
 
     // ---- API ----
     if (p.startsWith('/api/')) {
-      if (p === '/api/health') return json(res, 200, { ok: true });
+      if (p === '/api/health') return json(res, 200, { ok: true, uncaughtErrors: uncaughtCount() });
       if (p === '/api/warnings/update-widgets' && m === 'POST') { // "Update all" in the bell: refreshes every outdated widget copy (old files are kept as .bak)
         const names = outdatedWidgetNames(stateDir);
         const r = names.length ? updateWidgets(stateDir, names) : { updated: [], unchanged: [], missing: [] };

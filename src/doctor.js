@@ -12,6 +12,7 @@ export async function doctor({ state } = {}) {
   const major = Number(process.versions.node.split('.')[0]);
   add('node >= 20', major >= 20, process.version, 'install Node.js 20 or newer');
   const py = tool('python3'); add('python3', !!py, py || 'not found', 'install python3 (needed for the pty helper; standard library only)');
+  const pv = /Python 3\.(\d+)/.exec(py || ''); if (pv) add('python3 >= 3.9', Number(pv[1]) >= 9, py, 'install Python 3.9 or newer (the pty helper needs it)');
   const tm = tool('tmux', ['-V']); add('tmux', !!tm, tm || 'not found', 'install tmux (apt install tmux)');
   // optional tools: missing ones only switch a feature off, so they never fail the check
   const tver = /tmux (\d+)\.(\d+)/.exec(tm || ''); if (tver && (Number(tver[1]) < 3 || (Number(tver[1]) === 3 && Number(tver[2]) < 2))) add('tmux >= 3.2', false, tm, 'older tmux works but HATCH_URL/HATCH_STATE only reach new windows', true);
@@ -23,7 +24,7 @@ export async function doctor({ state } = {}) {
   try { dir = findStateDir({ state }); add('state dir', true, dir); } catch (e) { add('state dir', false, e.message, 'run `hatch-server start` once (it creates ~/.hatch), or pass --state DIR'); }
   if (dir) {
     try { const f = path.join(dir, '.doctor'); fs.writeFileSync(f, 'x'); fs.rmSync(f); add('state dir writable', true, dir); } catch (e) { add('state dir writable', false, e.message, `fix permissions on ${dir}`); }
-    try { const api = makeClient(dir); await api('GET', '/api/health'); add('server reachable', true, 'GET /api/health ok'); } catch (e) { add('server reachable', false, e.message, 'start it with `hatch-server serve`'); }
+    try { const api = makeClient(dir); const h = await api('GET', '/api/health'); add('server reachable', true, 'GET /api/health ok'); if (h?.uncaughtErrors) add('uncaught errors', false, `${h.uncaughtErrors} since the server started`, 'see the stack traces in the server log (state dir, log/); report them, then restart the server', true); } catch (e) { add('server reachable', false, e.message, 'start it with `hatch-server serve`'); }
   }
   return checks;
 }

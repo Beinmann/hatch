@@ -37,3 +37,14 @@ test('a second signal while stopping is ignored', async () => {
   let calls = 0; const stop = createStop(async () => { calls++; }, { exit() {}, log() {} });
   await Promise.all([stop(), stop()]); assert.equal(calls, 1);
 });
+
+test('five uncaught errors within a minute log loudly and exit 70; spread out they do not', () => {
+  const proc = new EventEmitter(); const lines = []; const codes = []; let t = 0;
+  installCrashHandlers(proc, (m) => lines.push(m), { exit: (c) => codes.push(c), now: () => t, limit: 5, windowMs: 60000 });
+  for (let i = 0; i < 4; i++) { proc.emit('uncaughtException', new Error(`e${i}`)); t += 1000; }
+  assert.deepEqual(codes, []); proc.emit('uncaughtException', new Error('e4'));
+  assert.deepEqual(codes, [70]); assert.match(lines.at(-1), /5 in 60 s: exiting/);
+  const slow = new EventEmitter(); const c2 = []; let t2 = 0; installCrashHandlers(slow, () => {}, { exit: (c) => c2.push(c), now: () => t2 });
+  for (let i = 0; i < 10; i++) { slow.emit('uncaughtException', new Error('x')); t2 += 30000; }
+  assert.deepEqual(c2, [], 'one every 30 s never reaches 5 in a minute');
+});

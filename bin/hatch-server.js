@@ -266,7 +266,7 @@ catch (e) {
 const { createStop, installCrashHandlers } = await import('../src/shutdown.js');
 installCrashHandlers();
 const stop = createStop(() => hatch.close());
-process.on('SIGINT', stop); process.on('SIGTERM', stop);
+process.on('SIGINT', stop); process.on('SIGTERM', stop); process.on('SIGHUP', stop); // a closed terminal must end runs and widget processes through close() too
 const shown = linkHost(host);
 console.log(`Hatch ${hatch.config.session ? '' : ''}is running (tmux session "${hatch.session}", state ${stateDir})`);
 console.log(`\n  http://${shown}:${actual}/\n`);

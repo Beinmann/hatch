@@ -113,8 +113,13 @@ async function stopUnlocked(state) {
     atomicWrite(settingsFile(state), `${JSON.stringify(settings, null, 2)}\n`);
   }
   try { process.kill(pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
-  for (let i = 0; i < 50; i++) { await sleep(100); if (!runningPid(state)) break; }
-  if (runningPid(state)) throw new Error(`hatch (pid ${pid}) did not stop within 5 s; inspect the process before stopping it manually`);
+  // the server gives itself 5 s to shut down, so wait longer than that before forcing it
+  for (let i = 0; i < 80; i++) { await sleep(100); if (!runningPid(state)) break; }
+  if (runningPid(state)) {
+    try { process.kill(pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    for (let i = 0; i < 20; i++) { await sleep(100); if (!runningPid(state)) break; }
+    if (runningPid(state)) throw new Error(`hatch (pid ${pid}) did not stop, even after SIGKILL; inspect the process before stopping it manually`);
+  }
   fs.rmSync(pidFile(state), { force: true }); return true;
 }
 
